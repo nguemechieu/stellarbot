@@ -30,6 +30,8 @@ jobs:
       - run: python -m pip check
       - run: python -m pip_audit
       - run: python -m build
+      - name: Verify complete source archive and isolated regression suite
+        run: python test/check_sdist.py
       - run: python -m twine check dist/*
       - run: python test/check_wheel.py
       - run: python test/release_manifest.py

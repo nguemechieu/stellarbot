@@ -1,4 +1,4 @@
-# Release candidate 1.1.0rc9
+# Release candidate 1.1.0rc10
 
 | Feature | State |
 |---|---|
@@ -64,3 +64,26 @@ An independent read-only Mainnet XLM/USDC probe also verified the exact order-bo
 The repository still requires independent security review and credential
 rotation/recovery assessment for any historically exposed keys. No new
 financial transaction is required to test the order-book fix.
+
+## Source and physical-device acceptance
+
+The source distribution must include the complete test harness, especially
+`test/conftest.py`, which isolates preferences and prevents test access to the
+real operating-system credential vault. CI verifies every test/helper file
+against the checkout, rejects unsafe archive paths and executes the regression
+suite from the unpacked source archive using the same 80% gate.
+
+To verify credential storage on a real Windows, macOS or Linux desktop, install
+the reviewed candidate in an isolated Python environment, then run the
+following in the checkout using that environment:
+
+```text
+python test/check_device_vault.py --check
+```
+
+This opt-in check temporarily stores a fresh, unfunded Testnet key in the OS
+vault, reads it, and removes it. It prints no secret key, accesses no existing
+wallet, makes no network request, and submits no transaction. A missing vault
+or failed round trip/deletion is not a pass. On a failure, follow the stated
+disposable-entry cleanup instruction; never use a real wallet for this test.
+This does not replace visual login, session-expiry and trade-lifecycle testing.
