@@ -26,8 +26,9 @@ and scroll rather than squeeze controls into each other.
   confirmation. Exact assets, reserve, trustline, available balance, fee,
   sequence, expiry, signatures and pending-hash checks remain. Mainnet requires
   its existing opt-in; offline or retired sessions cannot execute.
-- The activity dock distinguishes public recent market trades from the
-  account's open offers, its recent trade history and wallet assets.
+- The right-hand Market flow pane switches between the order book and
+  public recent market trades. The lower activity dock contains current
+  bot activity, account open offers, trade history and wallet assets.
   Offer management and execution monitoring are the original workflows.
   The recent tape verifies the exact pair and ledger freshness using the
   existing market intelligence reader. Provider side is not aggressor
@@ -58,3 +59,18 @@ ledger metadata observation at most once. The lower activity pane has
 independent scrolling, always reachable tabs, and an Activity focus preset.
 On a narrow display, only the optional watchlist may collapse automatically;
 the Order book and Activity presets remain reachable outside the desk scroll.
+
+
+## Comfortable desk controls
+
+Use the always-accessible **Panels** menu to hide/reopen the watchlist,
+market flow, ticket or account activity; **Reset panel layout** restores the
+full desk. Drag the horizontal and vertical splitter handles to resize.
+Exact account/network preferences preserve panel visibility, sizes and the
+selected market-flow tab without persisting order amounts/prices.
+Alt+1–4 activate the four layout presets, Ctrl+F opens market search, Alt+B
+opens the book, and Alt+T opens recent trades. These shortcuts only navigate;
+none places an order. Numeric depth/tape columns use right alignment without
+changing exact values. Bot activity surfaces the current scoped status and
+the existing Stop bot and execution monitor workflows; it does not infer
+fills or settled orders from bot signals.

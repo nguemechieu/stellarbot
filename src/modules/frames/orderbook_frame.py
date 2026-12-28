@@ -308,6 +308,7 @@ class OrderBookFrame(QFrame):
             for j,value in enumerate((price_text(price),amount,acc)):
                 item=QTableWidgetItem(str(value))
                 item.setToolTip(str(value))
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 item.setForeground(QColor("#69E8D1" if is_bid else "#F3A0A0"))
                 if j==2 and total>0:
                     shade=QColor("#235A56" if is_bid else "#673747")
