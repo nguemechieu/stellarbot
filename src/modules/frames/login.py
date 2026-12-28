@@ -14,6 +14,7 @@ from src.modules.frames.workspace_ui import style_layout, label, secondary, stat
 
 from src.modules.engine.settings_manager import SettingsManager
 from src.modules.engine.session_signing import SessionSigner
+from src.modules.engine.credential_vault import CredentialVault, VaultError
 
 
 # ---------------------------------------------------------------------
@@ -50,6 +51,8 @@ class Login(QtWidgets.QFrame):
         self._fetch = getattr(controller, "fetch_account", fetch_account)
         self._worker = None
         self._pending_signer = None
+        self._remember_pending=False
+        self._vault_available=CredentialVault.available()
         self.network = QtWidgets.QComboBox(self)
         self.network.addItems(["testnet", "mainnet"])
         self.settings = SettingsManager.load_settings()
@@ -59,6 +62,11 @@ class Login(QtWidgets.QFrame):
         self.secret_key_entry = QLineEdit(self)
         self.password_toggle_btn = QPushButton("Show", self)
         self.remember_me = QCheckBox("Remember Me", self)
+        self.remember_secret=QCheckBox("Remember secret in this device's secure credential vault",self)
+        self.remember_secret.setChecked(False)
+        self.remember_secret.setEnabled(self._vault_available)
+        self.saved_signin=secondary("Sign in with saved secret",self._login_saved_secret)
+        self.forget_secret=secondary("Forget saved secret",self._forget_saved_secret)
         self.login_mode=label("", "workspaceStatus")
         self.login_button = QPushButton("Login", self)
         self.create_account_button = QPushButton("Create New Account", self)
@@ -116,8 +124,12 @@ class Login(QtWidgets.QFrame):
         self.remember_me.setText("Remember public address")
         self.remember_me.setChecked(self.settings.get("remember_me",False))
         form.addRow(self.remember_me)
-        self.network.currentTextChanged.connect(self._sync_trading_options)
+        form.addRow(self.remember_secret)
+        if not self._vault_available:
+            self.remember_secret.setToolTip("No supported OS credential vault is available.")
+        self.network.currentTextChanged.connect(self._credential_scope_changed)
         self.secret_key_entry.textChanged.connect(self._sync_trading_options)
+        self.account_id_entry.textChanged.connect(self._credential_scope_changed)
         self._sync_trading_options()
         layout.addLayout(form)
         layout.addWidget(self.login_mode)
@@ -127,6 +139,12 @@ class Login(QtWidgets.QFrame):
         self.create_account_button.setProperty("secondary",True)
         self.create_account_button.clicked.connect(self._create_new_account)
         layout.addWidget(self.login_button)
+        credential_row=QtWidgets.QHBoxLayout()
+        credential_row.addWidget(self.saved_signin)
+        credential_row.addWidget(self.forget_secret)
+        layout.addLayout(credential_row)
+        if not self._vault_available:
+            layout.addWidget(label("Secure credential vault unavailable. Trading sign-in still works without saving the secret."))
         layout.addWidget(self.create_account_button)
         for status in (self.network_status_label,self.info_label):
             status.setObjectName("workspaceStatus")
@@ -147,6 +165,10 @@ class Login(QtWidgets.QFrame):
     # ------------------------------------------------------------------
     # Restore Saved Settings
     # ------------------------------------------------------------------
+    def _credential_scope_changed(self,*_):
+        self.remember_secret.setChecked(False)
+        self._sync_trading_options()
+
     def _sync_trading_options(self, *_):
         trading=bool(self.secret_key_entry.text().strip())
         network=self.network.currentText()
@@ -157,20 +179,51 @@ class Login(QtWidgets.QFrame):
             "TRADING · This sign-in authorizes manual Testnet trading for the active local session."
             if trading else "WATCH-ONLY · A public address cannot sign or place orders.")
         self.login_mode.setProperty("state","ready" if trading else "idle")
+        can_use=bool(self._vault_available and self._worker is None and valid_account(self.account_id_entry.text().strip()))
+        self.saved_signin.setText(f"Trade with saved secret · {network.capitalize()}")
+        self.saved_signin.setEnabled(can_use)
+        self.forget_secret.setEnabled(can_use)
+        self.remember_secret.setEnabled(bool(self._vault_available and trading and self._worker is None))
 
     def _restore_settings(self) -> None:
+        if self.settings.get("network") in ("mainnet","testnet"):
+            self.network.setCurrentText(self.settings["network"])
         if acc := self.settings.get("account_id"):
             self.account_id_entry.setText(acc)
 
     # ------------------------------------------------------------------
     # Login Logic
     # ------------------------------------------------------------------
-    def _login(self) -> None:
+    def _login_saved_secret(self, *_):
+        if self._worker is not None or not self.saved_signin.isEnabled():
+            return
+        try:
+            secret=CredentialVault.load(self.network.currentText(),self.account_id_entry.text().strip())
+        except VaultError as exc:
+            self._update_info(str(exc),"red")
+            return
+        try:
+            # Clicking the clearly labeled button is the explicit local trading sign-in.
+            self._login(saved_secret=secret)
+        finally:
+            del secret
+
+    def _forget_saved_secret(self,*_):
+        if self._worker is not None or not self.forget_secret.isEnabled():
+            return
+        try:
+            CredentialVault.forget(self.network.currentText(),self.account_id_entry.text().strip())
+            self._update_info("Saved credential removed. Your public wallet and ledger records are unchanged.","green")
+        except VaultError as exc:
+            self._update_info(str(exc),"red")
+
+    def _login(self,*_,saved_secret=None) -> None:
         if self._worker is not None:
             return
         account = self.account_id_entry.text().strip()
         network = self.network.currentText()
-        entered = self.secret_key_entry.text().strip()
+        entered = saved_secret if saved_secret is not None else self.secret_key_entry.text().strip()
+        self._remember_pending=bool(entered and saved_secret is None and self._vault_available and self.remember_secret.isChecked())
         self.secret_key_entry.clear()
         self.secret_key_entry.setEchoMode(QLineEdit.Password)
         self.password_toggle_btn.setText("Show")
@@ -197,6 +250,9 @@ class Login(QtWidgets.QFrame):
         self.secret_key_entry.setEnabled(False)
         self.network.setEnabled(False)
         self.remember_me.setEnabled(False)
+        self.remember_secret.setEnabled(False)
+        self.saved_signin.setEnabled(False)
+        self.forget_secret.setEnabled(False)
         self.login_button.setText("Connecting…")
         self.network_status_label.setText("Checking selected Stellar network…")
         self._worker = AccountWorker(self._fetch, account, network)
@@ -211,28 +267,46 @@ class Login(QtWidgets.QFrame):
             widget.setEnabled(True)
         self._sync_trading_options()
         signer,self._pending_signer=self._pending_signer,None
+        remember,self._remember_pending=self._remember_pending,False
         if error:
             if signer is not None:
                 signer.revoke()
             self.network_status_label.setText("Account connection unavailable")
             self._update_info(error, "red")
             return
-        try:
-            self._save_user_settings()
-        except OSError:
-            self.network_status_label.setText("Could not save public address preference.")
         if getattr(self.controller, "_closing", False) or self.controller.current_frame is not self:
             if signer is not None:
                 signer.revoke()
             return
+        warning=""
+        if (snapshot.network,snapshot.account_id)!=(self.network.currentText(),self.account_id_entry.text().strip()):
+            if signer is not None:
+                signer.revoke()
+            self._update_info("Connected wallet identity changed. Sign in again.","red")
+            return
+        try:
+            self._save_user_settings()
+        except OSError:
+            warning="Could not save public login preferences."
+        if remember and signer is not None:
+            try:
+                signer.remember_secret_on_device()
+                warning="Secret saved to this device's OS credential vault."
+            except VaultError as exc:
+                warning=str(exc)
         try:
             self.controller.open_account(snapshot, signing_session=signer)
+            if warning:
+                status=getattr(self.controller.current_frame,"status_bar",None)
+                if status is not None:
+                    status.showMessage(warning,15000)
         except Exception:
             if signer is not None:
                 signer.revoke()
             self._update_info("Could not open StellarBot workspace. Reconnect and try again.", "red")
 
     def revoke_pending_signing(self):
+        self._remember_pending=False
         if self._pending_signer is not None:
             self._pending_signer.revoke()
             self._pending_signer=None
@@ -251,7 +325,7 @@ class Login(QtWidgets.QFrame):
     # Helpers
     # ------------------------------------------------------------------
     def _save_user_settings(self) -> None:
-        SettingsManager.save_settings({"remember_me": self.remember_me.isChecked(), "account_id": self.account_id_entry.text() if self.remember_me.isChecked() else ""})
+        SettingsManager.save_settings({"remember_me": self.remember_me.isChecked(), "account_id": self.account_id_entry.text().strip() if self.remember_me.isChecked() else "", "network":self.network.currentText()})
 
     def _toggle_password_visibility(self) -> None:
         """Show/Hide the secret key."""

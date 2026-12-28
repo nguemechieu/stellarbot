@@ -15,6 +15,7 @@ from stellarbot_app.market_intelligence import recent_trades
 from stellarbot_app.wallet_operations import amount, WalletOperationError
 from stellarbot_app.dex_orders import order_price
 from stellarbot_app.dex_market import read_order_quote, market_intent, OrderQuote, DEFAULT_SLIPPAGE_BPS
+from stellarbot_app.workspace_preferences import WorkspacePreferences
 from src.modules.frames.market_intelligence_dialog import table, fill, utc
 from src.modules.frames.manual_trade_runner import ManualTradeRunner
 from src.modules.frames.workspace_ui import (
@@ -38,6 +39,7 @@ class MarketRail(QFrame):
         self.setMinimumWidth(155)
         self.setMaximumWidth(245)
         self.catalog = ()
+        self.preferences=WorkspacePreferences.from_controller(controller)
         self.settings = QSettings("StellarBot","MarketWatchlist")
         self.storage = f"markets/{controller.network}/{controller.account_id}"
         self.active = None
@@ -52,7 +54,9 @@ class MarketRail(QFrame):
         layout.addWidget(self.search)
         self.mode=QComboBox()
         self.mode.addItems(["All markets","My watchlist"])
+        self.mode.setCurrentIndex(self.preferences.get("watchlist_mode",0))
         self.mode.currentIndexChanged.connect(self.render)
+        self.mode.currentIndexChanged.connect(lambda index:self.preferences.set("watchlist_mode",index))
         layout.addWidget(self.mode)
         self.markets = QListWidget()
         self.markets.setAccessibleName("Issuer-qualified markets")
@@ -151,6 +155,7 @@ class WalletBalanceStrip(QFrame):
         super().__init__(parent)
         self.controller, self.bot = controller, bot
         self.scope = (controller.network, controller.account_id)
+        self.preferences=WorkspacePreferences.from_controller(controller)
         self.setObjectName("dexWalletStrip")
         row = QHBoxLayout(self)
         row.setContentsMargins(6, 3, 6, 3)
@@ -163,6 +168,7 @@ class WalletBalanceStrip(QFrame):
         self.usdc.setMinimumContentsLength(18)
         self.usdc.setMaximumWidth(330)
         self.usdc.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.usdc.currentIndexChanged.connect(self._save_usdc)
         row.addWidget(self.usdc, 1)
         self.status = label("Waiting for balance")
         row.addWidget(self.status, 1)
@@ -174,6 +180,11 @@ class WalletBalanceStrip(QFrame):
         self.timer.timeout.connect(lambda: self.refresh() if self.isVisible() else None)
         self.timer.start(1000)
 
+    def _save_usdc(self,*_):
+        value=self.usdc.currentData()
+        if value and self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==self.scope:
+            self.preferences.set("wallet_usdc",value)
+
     def request_refresh(self):
         if (self.controller.bot is self.bot and
                 (self.controller.network,self.controller.account_id)==self.scope
@@ -184,7 +195,7 @@ class WalletBalanceStrip(QFrame):
     def refresh(self):
         rows, status = current_balances(self.controller, self.bot, self.scope)
         self.xlm.setText("XLM · " + balance_display(rows, "XLM"))
-        old = self.usdc.currentData()
+        old = self.usdc.currentData() or self.preferences.get("wallet_usdc")
         # No code-only aggregation: each issuer gets its own selectable balance.
         ids = sorted({asset_identity(row) for row in rows or ()
                       if row.get("asset_code") == "USDC" and row.get("asset_issuer")})
@@ -192,6 +203,7 @@ class WalletBalanceStrip(QFrame):
         if not entries:
             entries = [("USDC · " + ("Unavailable" if rows is None else "No trustline"), None)]
         if [(self.usdc.itemText(i), self.usdc.itemData(i)) for i in range(self.usdc.count())] != entries:
+            self.usdc.blockSignals(True)
             self.usdc.clear()
             for name, exact in entries:
                 self.usdc.addItem(name, exact)
@@ -199,6 +211,7 @@ class WalletBalanceStrip(QFrame):
             index = self.usdc.findData(old)
             if index >= 0:
                 self.usdc.setCurrentIndex(index)
+            self.usdc.blockSignals(False)
         self.usdc.setToolTip(self.usdc.currentData() or self.usdc.currentText())
         self.status.setText(status + " · not spendable")
         self.refresh_button.setEnabled(
@@ -227,8 +240,10 @@ class OrderTicket(QFrame):
         super().__init__(parent)
         self.controller, self.bot = controller, bot
         self.scope = (controller.network, controller.account_id)
+        self.preferences=WorkspacePreferences.from_controller(controller)
+        self._restoring=True
         self.pair = None
-        self.side = "buy"
+        self.side = self.preferences.get("order_side","buy")
         self.order_quote=None
         self.quote_request=None
         self.quote_query=LatestQuery(self)
@@ -261,6 +276,7 @@ class OrderTicket(QFrame):
         self.order_type.setAccessibleName("Order type")
         self.order_type.addItem("Limit","limit")
         self.order_type.addItem("Market","market")
+        self.order_type.setCurrentIndex(self.order_type.findData(self.preferences.get("order_type","limit")))
         layout.addWidget(self.order_type)
         self.order_note=label("Funded limit order · may remain open and fill after logout.")
         layout.addWidget(self.order_note)
@@ -285,7 +301,7 @@ class OrderTicket(QFrame):
         self.slippage.setAccessibleName("Maximum market slippage")
         for bps in (10,25,DEFAULT_SLIPPAGE_BPS,100):
             self.slippage.addItem(f"{bps/100:.2f}%",bps)
-        self.slippage.setCurrentIndex(2)
+        self.slippage.setCurrentIndex(self.slippage.findData(self.preferences.get("slippage_bps",DEFAULT_SLIPPAGE_BPS)))
         layout.addWidget(self.slippage_label)
         layout.addWidget(self.slippage)
         self.estimate = label("Order value —", "workspaceChip")
@@ -315,11 +331,17 @@ class OrderTicket(QFrame):
         self.price.textChanged.connect(self.refresh_ticket)
         self.order_type.currentIndexChanged.connect(self.change_type)
         self.slippage.currentIndexChanged.connect(self.refresh_ticket)
+        self.slippage.currentIndexChanged.connect(lambda *_:self._save_preference("slippage_bps",self.slippage.currentData()))
         self.timer = QTimer(self)
         self.timer.timeout.connect(lambda: self.refresh_ticket() if self.isVisible() else None)
         self.timer.start(1000)
-        self.set_side("buy")
+        self.set_side(self.side)
         self.change_type()
+        self._restoring=False
+
+    def _save_preference(self,key,value):
+        if not self._restoring and self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==self.scope:
+            self.preferences.set(key,value)
 
     def protect_controls(self):
         """Never let platform style or font metrics shrink a financial control."""
@@ -380,6 +402,7 @@ class OrderTicket(QFrame):
         self.quote_status.setText("Current price not requested.")
 
     def change_type(self,*_):
+        self._save_preference("order_type",self.order_type.currentData())
         market=self.order_type.currentData()=="market"
         self._clear_quote()
         self.price_label.setVisible(not market)
@@ -393,6 +416,7 @@ class OrderTicket(QFrame):
             self.request_quote()
 
     def set_side(self, side):
+        self._save_preference("order_side",side)
         changed=side!=self.side
         if changed:
             self._clear_quote()

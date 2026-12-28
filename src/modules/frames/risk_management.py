@@ -67,11 +67,14 @@ class RiskManagement(QFrame):
         if window is not None and window._busy:
             status_message(self.status,"Finish or cancel the running experiment before changing settings.","unavailable")
             return
+        remember=getattr(self.controller,"remember_research_config",None)
+        stored=remember(config) if callable(remember) else False
         self.controller.research_config = config
         if window is not None:
             for key,value in config.__dict__.items():
                 window.fields[key].setText(str(value))
-        status_message(self.status,"Paper research limits applied for this session.","ready")
+        status_message(self.status,"Paper research limits applied and saved for this wallet." if stored else
+                       "Paper research limits applied for this session.","ready")
 
     def update_metrics(self):
         view = getattr(self.controller, "research_window", None)

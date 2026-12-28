@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from importlib import import_module
 from stellarbot_app.brand import brand_icon
 from src.modules.frames.workspace_ui import label, secondary
+from stellarbot_app.workspace_preferences import WorkspacePreferences
 
 # The original frames remain in their original modules. Only the selected tab
 # is imported, so an unavailable integration cannot prevent login.
@@ -42,6 +43,9 @@ class Home(QFrame):
     def __init__(self, parent: QWidget | None, controller):
         super().__init__(parent)
         self.controller = controller
+        self.preferences=WorkspacePreferences.from_controller(controller)
+        self.scope=(controller.network,controller.account_id)
+        self.bot=controller.bot
         self.logger = getattr(controller, "logger", None)
 
         self.menu_bar: QMenuBar | None = None
@@ -208,8 +212,15 @@ class Home(QFrame):
             body.addWidget(nav_frame)
             body.addWidget(self.tab_widget,1)
             layout.addLayout(body,1)
-            self.navigation.setCurrentItem(self.nav_items[0])
-            self._on_tab_changed(0)
+            preferred=self.preferences.get("workspace","Dashboard")
+            index=names.index(preferred) if preferred in names else 0
+            self.tab_widget.blockSignals(True)
+            self.tab_widget.setCurrentIndex(index)
+            self.tab_widget.blockSignals(False)
+            self.navigation.blockSignals(True)
+            self.navigation.setCurrentItem(self.nav_items[index])
+            self.navigation.blockSignals(False)
+            self._on_tab_changed(index)
         except Exception as e:
             self._log_error("Error initializing tabs", e)
 
@@ -231,6 +242,8 @@ class Home(QFrame):
                 self.navigation.blockSignals(False)
             widget = self.tab_widget.widget(index)
             tab_name = self.tab_widget.tabText(index)
+            if self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==self.scope:
+                self.preferences.set("workspace",tab_name)
 
             if isinstance(widget, QLabel):  # not yet loaded
                 spec = self.tab_frames.get(tab_name)

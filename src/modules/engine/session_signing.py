@@ -59,6 +59,14 @@ class SessionSigner:
             network != "mainnet" or self._mainnet_manual
             or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") == "1")
 
+    def remember_secret_on_device(self):
+        """Explicit post-login opt-in only; never expose a seed to the UI or settings."""
+        from src.modules.engine.credential_vault import CredentialVault, VaultError
+        with self._lock:
+            if not self.permits(self.network,self.account):
+                raise VaultError("Signing session expired before the vault could save the secret.")
+            CredentialVault.save(self.network,self.account,self._keypair.secret)
+
     def authorize_manual_orders(self, network, account):
         """Grant only manual order consent for this existing, unexpired key session.
 
