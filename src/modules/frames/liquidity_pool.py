@@ -54,6 +54,7 @@ class LiquidityPool(RecordPanel):
         controls=QWidget()
         row=QHBoxLayout(controls)
         row.setContentsMargins(0,0,0,0)
+        row.addWidget(secondary("Portfolio analytics…",self._analytics))
         row.addWidget(secondary("Discover pools…",self._discover))
         row.addWidget(secondary("Create / add liquidity…",self._create_pool))
         row.addWidget(secondary("Withdraw selected…",self._withdraw))
@@ -63,6 +64,12 @@ class LiquidityPool(RecordPanel):
     def _create_pool(self):
         from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
         dialog=WalletOperationDialog(self,self.controller,"pool")
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _analytics(self):
+        from src.modules.frames.liquidity_analytics_dialog import LiquidityAnalyticsDialog
+        dialog=LiquidityAnalyticsDialog(self,self.controller)
         dialog.exec()
         dialog.deleteLater()
 
