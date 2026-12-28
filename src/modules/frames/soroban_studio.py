@@ -1,4 +1,6 @@
 """Soroban development workspace; never accesses wallet signing sessions."""
+from pathlib import Path
+
 from PySide6.QtCore import QProcess, QProcessEnvironment, QTemporaryDir
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
@@ -104,6 +106,15 @@ class SorobanStudio(QDialog):
         if action in {"init", "build"} and args[:2] == ["contract", action]:
             if not self.config_dir.isValid():
                 self.status.setText("Cannot create a temporary Stellar CLI configuration directory.")
+                return
+            # Stellar CLI 30 loads parent .env files unless explicitly disabled.
+            # Never inherit unrelated project/provider credentials from ancestors.
+            try:
+                (Path(self.config_dir.path()) / "config.toml").write_text(
+                    "[settings]\ndotenv_parent_resolution = false\n", encoding="utf-8"
+                )
+            except OSError:
+                self.status.setText("Cannot initialize the isolated Stellar CLI configuration.")
                 return
             args = ["--config-dir", self.config_dir.path(), *args]
         environment = QProcessEnvironment()

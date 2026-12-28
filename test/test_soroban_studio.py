@@ -115,3 +115,6 @@ def test_cli_configuration_isolated_from_wallet_aliases(studio, monkeypatch, tmp
     assert args == ['--config-dir', dialog.config_dir.path(), 'contract', 'init', '.']
     assert Path(dialog.config_dir.path()).is_dir()
     assert Path(dialog.config_dir.path()) != Path.home()
+    assert (Path(dialog.config_dir.path()) / "config.toml").read_text() == (
+        "[settings]\ndotenv_parent_resolution = false\n"
+    )
