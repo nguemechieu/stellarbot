@@ -1,185 +1,106 @@
-import threading
-import pandas as pd
-from PySide6 import QtWidgets, QtCore
-from PySide6.QtWidgets import (
-    QPushButton, QLabel, QLineEdit, QVBoxLayout, QComboBox,
-    QFrame, QMessageBox, QListWidget
-)
-from stellar_sdk import Asset, TransactionBuilder, Network, exceptions as stellar_exceptions
+"""Original transaction workspace; public receiving and exact-asset review."""
+from decimal import Decimal, InvalidOperation
+from PySide6.QtWidgets import QApplication, QFrame, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox, QPushButton
+from stellarbot_app.public_account import valid_account
+from src.modules.frames.workspace_ui import RecordPanel, asset_identity, secondary, label, status_message
 
 
-class Transactions(QFrame):
-    """💱 Handles sending, depositing, and viewing Stellar transactions."""
-
+class Transactions(RecordPanel):
     def __init__(self, parent=None, controller=None):
-        super().__init__(parent)
-        self.controller = controller
-        self.bot = getattr(controller, "bot", None)
-        self.keypair = getattr(self.bot, "keypair", None)
-
-        self.init_ui()
+        super().__init__(parent, controller,title="Transactions",
+            subtitle="Prepare a payment review and inspect recent ledger transactions. A review never sends money.",
+            resource="transactions", columns=[
+                ("Hash",lambda r:r.get("hash")), ("Created at (UTC)",lambda r:r.get("created_at")),
+                ("Source",lambda r:r.get("source_account")), ("Ledger",lambda r:r.get("ledger")),
+                ("Operations",lambda r:r.get("operation_count")),
+                ("Fee (stroops)",lambda r:r.get("fee_charged")),
+                ("Successful",lambda r:r.get("successful")),
+            ])
+        panel = QFrame(objectName="card")
+        form = QFormLayout(panel)
+        form.setContentsMargins(16,12,16,12)
+        self.source_entry = QLineEdit(controller.account_id)
+        self.source_entry.setReadOnly(True)
+        self.destination_entry = QLineEdit()
+        self.destination_entry.setPlaceholderText("Recipient public Stellar address")
+        self.asset_choice = QComboBox()
+        self.amount_entry = QLineEdit()
+        self.amount_entry.setPlaceholderText("e.g. 5.25")
+        form.addRow("Source account",self.source_entry)
+        form.addRow("Destination",self.destination_entry)
+        form.addRow("Exact asset", self.asset_choice)
+        form.addRow("Amount",self.amount_entry)
+        actions = QHBoxLayout()
+        self.deposit_button = secondary("Copy receive address",self.deposit_asset)
+        self.withdraw_button = QPushButton("Review payment")
+        self.withdraw_button.clicked.connect(self.withdraw_asset)
+        self.submit_button = secondary("Submit transaction", self.submit_transaction)
+        self.submit_button.setEnabled(False)
+        self.submit_button.setToolTip("Requires verified wallet signing and settlement integration.")
+        for button in (self.deposit_button,self.withdraw_button,self.submit_button):
+            actions.addWidget(button)
+        form.addRow(actions)
+        self.review_status=label("Enter a destination and amount. No signing authority is currently available.","workspaceStatus")
+        form.addRow(self.review_status)
+        self.layout_body.insertWidget(1,panel)
+        self.history_listbox = self.table  # original history surface now sortable
+        self._asset_version=None
         self.load_assets()
 
-        # Auto-refresh every 60s
-        self.refresh_timer = QtCore.QTimer(self)
-        self.refresh_timer.timeout.connect(self.fetch_transaction_history)
-        self.refresh_timer.start(60000)
-        self.fetch_transaction_history()
+    def populate_table(self):
+        super().populate_table()
+        if hasattr(self,"asset_choice"):
+            self.load_assets()
 
-    # ------------------------------------------------------------------
-    # 🧱 UI Setup
-    # ------------------------------------------------------------------
-    def init_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(10)
-
-        title = QLabel("💱 Stellar Transactions")
-        title.setStyleSheet("font-size: 18px; font-weight: bold; color: #00FF99;")
-        layout.addWidget(title, alignment=QtCore.Qt.AlignCenter)
-
-        # Source Account
-        layout.addWidget(QLabel("Source Account:"))
-        self.source_entry = QLineEdit(getattr(self.controller, "account_id", ""))
-        self.source_entry.setReadOnly(True)
-        layout.addWidget(self.source_entry)
-
-        # Destination
-        layout.addWidget(QLabel("Destination Account:"))
-        self.destination_entry = QLineEdit()
-        self.destination_entry.setPlaceholderText("Enter recipient Stellar address (G...)")
-        layout.addWidget(self.destination_entry)
-
-        # Asset Selector
-        layout.addWidget(QLabel("Select Asset:"))
-        self.asset_choice = QComboBox()
-        layout.addWidget(self.asset_choice)
-
-        # Amount
-        layout.addWidget(QLabel("Amount:"))
-        self.amount_entry = QLineEdit()
-        self.amount_entry.setPlaceholderText("e.g. 50.25")
-        layout.addWidget(self.amount_entry)
-
-        # Action Buttons
-        self.deposit_button = QPushButton("💰 Deposit (Simulated)")
-        self.deposit_button.clicked.connect(self.deposit_asset)
-
-        self.withdraw_button = QPushButton("🏦 Withdraw (Simulated)")
-        self.withdraw_button.clicked.connect(self.withdraw_asset)
-
-        self.submit_button = QPushButton("🚀 Submit Transaction")
-        self.submit_button.clicked.connect(self.submit_transaction)
-        self.submit_button.setEnabled(False)
-        self.submit_button.setToolTip("Wallet-authorized execution is not enabled.")
-
-        layout.addWidget(self.deposit_button)
-        layout.addWidget(self.withdraw_button)
-        layout.addWidget(self.submit_button)
-
-        # Status and History
-        self.status_label = QLabel("Status: Ready")
-        self.status_label.setStyleSheet("color: #CCCCCC;")
-        layout.addWidget(self.status_label)
-
-        layout.addWidget(QLabel("Recent Transactions:"))
-        self.history_listbox = QListWidget()
-        layout.addWidget(self.history_listbox)
-
-        self.setLayout(layout)
-        self.setStyleSheet("""
-            QFrame { background-color: #0D1117; color: #E0E0E0; }
-            QPushButton { background-color: #1E88E5; color: white; border-radius: 6px; padding: 6px; }
-            QPushButton:hover { background-color: #42A5F5; }
-            QLabel { font-size: 14px; color: #E0E0E0; }
-        """)
-
-    # ------------------------------------------------------------------
-    # 🪙 Asset Loading
-    # ------------------------------------------------------------------
     def load_assets(self):
-        """Load account assets into dropdown from bot cache."""
-        try:
-            if not self.bot or not hasattr(self.bot, "accounts_df"):
-                return self._show_error("Bot or account data not initialized.")
+        observation=self.bot.records.get("balances")
+        if getattr(self,"_asset_version",None) == observation:
+            return
+        self._asset_version=observation
+        selected=self.asset_choice.currentData()
+        self.asset_choice.clear()
+        for row in observation.rows:
+            if row.get("asset_type") == "native" or (row.get("asset_type","").startswith("credit_") and row.get("is_authorized") is True):
+                self.asset_choice.addItem(asset_identity(row),row)
+        if selected:
+            for i in range(self.asset_choice.count()):
+                if asset_identity(self.asset_choice.itemData(i))==asset_identity(selected):
+                    self.asset_choice.setCurrentIndex(i)
+                    break
 
-            df = getattr(self.bot, "accounts_df", None)
-            balances = []
-            if df is not None and "balances" in df.columns:
-                balances = df.iloc[0].get("balances", [])
-
-            self.asset_choice.clear()
-            for asset in balances:
-                code = asset.get("asset_code", "XLM" if asset.get("asset_type") == "native" else asset.get("asset_code"))
-                self.asset_choice.addItem(code)
-
-            self._show_success("✅ Assets loaded successfully.")
-        except Exception as e:
-            self._show_error(f"Error loading assets: {e}")
-
-    # ------------------------------------------------------------------
-    # 💰 Simulated Actions
-    # ------------------------------------------------------------------
     def deposit_asset(self):
-        raise RuntimeError("Transfers are disabled in this release candidate.")
+        QApplication.clipboard().setText(self.controller.account_id)
+        status_message(self.review_status,f"Public {self.controller.network} receiving address copied. Verify the asset, exact issuer and network before sending.","ready")
 
     def withdraw_asset(self):
-        raise RuntimeError("Transfers are disabled in this release candidate.")
-
-    # ------------------------------------------------------------------
-    # 🔗 Submit Transaction
-    # ------------------------------------------------------------------
-    def submit_transaction(self):
-        raise RuntimeError("Transfers are disabled in this release candidate.")
-
-    def _send_payment_thread(self, dest, amount, asset_code):
-        raise RuntimeError("Transfers are disabled in this release candidate.")
-
-    # ------------------------------------------------------------------
-    # 🧾 Transaction History
-    # ------------------------------------------------------------------
-    def fetch_transaction_history(self):
-        """Fetch and display transactions from SmartBot cache."""
+        target=self.destination_entry.text().strip()
+        asset=self.asset_choice.currentData()
+        obs=self.bot.records.get("balances")
         try:
-            df = getattr(self.bot, "transactions_df", None)
-            if df is None or df.empty:
-                self.history_listbox.clear()
-                self.history_listbox.addItem("No recent transactions found.")
-                return
+            amount=Decimal(self.amount_entry.text().strip())
+            if not amount.is_finite() or amount <= 0 or amount.as_tuple().exponent < -7:
+                raise ValueError
+        except (InvalidOperation, ValueError):
+            status_message(self.review_status,"Enter a positive amount with at most seven decimal places.","unavailable")
+            return
+        if not valid_account(target) or target==self.controller.account_id:
+            status_message(self.review_status,"Enter a valid, different Stellar recipient address.","unavailable")
+            return
+        current_asset = next((r for r in obs.rows if asset and asset_identity(r)==asset_identity(asset)),None)
+        if not current_asset or obs.state!="ready" or not obs.observed_at:
+            status_message(self.review_status,"Fresh account and issuer evidence required.","unavailable")
+            return
+        from datetime import datetime,timezone
+        if (datetime.now(timezone.utc)-obs.observed_at).total_seconds()>120:
+            status_message(self.review_status,"Balance evidence is stale. Refresh before review.","unavailable")
+            return
+        if amount>Decimal(current_asset["balance"]):
+            status_message(self.review_status,"Amount exceeds observed balance.","unavailable")
+            return
+        status_message(self.review_status,f"Review only · {amount} {asset_identity(asset)} → {target} · {self.controller.network}. Spendability, reserves, destination trustline and fees not validated; no transaction prepared or sent.","ready")
 
-            records = df.iloc[0].get("_embedded", {}).get("records", []) if "_embedded" in df.columns else []
-            if not records:
-                self.history_listbox.clear()
-                self.history_listbox.addItem("No recent transactions found.")
-                return
+    def submit_transaction(self):
+        status_message(self.review_status,"Submission requires explicit wallet authorization and verified reconciliation.","unavailable")
 
-            self.history_listbox.clear()
-            for tx in records[:20]:
-                created_at = tx.get("created_at", "")[:19]
-                success = "✅ SUCCESS" if tx.get("successful") else "❌ FAILED"
-                tx_hash = tx.get("hash", "")[:10]
-                self.history_listbox.addItem(f"{created_at} | {success} | {tx_hash}...")
-
-            self._show_info("📜 Transaction history updated.")
-        except Exception as e:
-            self._show_error(f"Error loading history: {e}")
-
-    # ------------------------------------------------------------------
-    # 🔔 Status Utilities
-    # ------------------------------------------------------------------
-    @QtCore.Slot(str)
-    def _show_info(self, text):
-        self.status_label.setText(text)
-        self.status_label.setStyleSheet("color: #00B0FF;")
-
-    @QtCore.Slot(str)
-    def _show_success(self, text):
-        self.status_label.setText(text)
-        self.status_label.setStyleSheet("color: #00E676;")
-
-    @QtCore.Slot(str)
-    def _show_error(self, text):
-        self.status_label.setText(text)
-        self.status_label.setStyleSheet("color: red;")
-        QMessageBox.critical(self, "Error", text)
-
+    def fetch_transaction_history(self):
+        self.populate_table()

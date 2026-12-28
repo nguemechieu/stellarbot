@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QFrame, QVBoxLayout, QLabel
 
 import logging
 logger = logging.getLogger(__name__)
+from src.modules.frames.workspace_ui import WORKSPACE_STYLE, header, label, secondary, status_message
 
 
 # ----------------------------------------------------------------------
@@ -63,23 +64,20 @@ class ForexNews(QFrame):
         self.bot = getattr(controller, "bot", None)
         self.thread_pool = QThreadPool.globalInstance()
         self.news_data = []
+        self._pending = False
 
         # Styling and layout
         self.setWindowTitle("Forex News")
-        self.setStyleSheet("""
-            QFrame { background-color: #0e0e0e; color: #00ff99; font-family: Consolas; }
-            QLabel { font-size: 13px; }
-        """)
+        self.setObjectName("workspaceBackdrop")
 
         self.main_layout = QVBoxLayout(self)
-        self.main_layout.setContentsMargins(12, 12, 12, 12)
+        self.main_layout.setContentsMargins(20, 18, 20, 18)
         self.main_layout.setSpacing(6)
 
-        self.title_label = QLabel("🌍 Live Forex Market News")
-        self.title_label.setStyleSheet("font-size:16px; font-weight:bold; color:#00e676;")
-        self.main_layout.addWidget(self.title_label)
+        header(self.main_layout,"Market news","Provider-sourced headlines · no generated trading recommendations.")
+        self.main_layout.addWidget(secondary("Refresh news",self.update_news))
 
-        self.status_label = QLabel("Fetching latest news...")
+        self.status_label = label("Fetching latest news…","workspaceStatus")
         self.main_layout.addWidget(self.status_label)
 
         self.news_labels = []
@@ -101,13 +99,17 @@ class ForexNews(QFrame):
         if getattr(self.controller, "offline", False) or not os.environ.get("STELLARBOT_NEWSDATA_API_KEY"):
             self.status_label.setText("News provider not configured.")
             return
-        self.status_label.setText("🔄 Updating news...")
+        if self._pending:
+            return
+        self._pending=True
+        status_message(self.status_label,"Refreshing provider headlines…","loading")
         fetcher = NewsFetcher(self._on_news_fetched)
         self.thread_pool.start(fetcher)
 
     @Slot(object)
     def _on_news_fetched(self, articles):
         """Callback after background fetch."""
+        self._pending=False
         if not articles:
             # fallback to controller.bot.news_data if API failed
             self.logger.warning("⚠️ No news from API, using cached bot data.")
@@ -139,10 +141,11 @@ class ForexNews(QFrame):
             source = news.get("source", "Unknown")
             time_str = news.get("time", "—")
 
-            lbl = QLabel(f"• {title}\n🕒 {time_str} | {source}")
+            lbl = label(f"{title}\n{time_str} | {source}")
             lbl.setWordWrap(True)
             lbl.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
-            lbl.setStyleSheet("color:#b2ff59; margin-bottom:8px;")
+            lbl.setStyleSheet("background:#142337; border:1px solid #31465D; border-radius:8px; padding:12px;")
             self.main_layout.addWidget(lbl)
             self.news_labels.append(lbl)
+
 

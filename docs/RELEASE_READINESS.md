@@ -24,3 +24,10 @@ Release acceptance: confirm CI on the exact commit, clean dependency audit, inst
 
 The final application must be capable of reliable, wallet-authorized live Stellar trading; research and public observation are foundations, not a substitute. Release in verified stages: exact issuer-qualified asset selection and current funded balances/reserves/trustline eligibility; deterministic price-bounded order review and network/expiry binding; secure independent wallet signing and explicit session/mandate constraints; durable transaction identity and no automatic replay on uncertain submission; reconciliation against finalized Horizon records plus restart/recovery tests; controlled Testnet lifecycle then separately approved Mainnet activation. No secret credentials in logs, Git history, settings, QR codes or analytical messages. A successful simulation or public market-data read does not verify financial execution. No promise of zero bugs or profit is made.
 
+
+
+## Workspace modernization
+
+The existing Login, Home, Dashboard, sixteen original frames, Preferences, Help and About are modernized in place. Dummy trades/metrics, duplicate ledger placeholders, and duplicate child-chart add/remove controls have been retired. Account and public history views now consume session-scoped Horizon observations; public Mainnet check of the USDC issuer account on Dec 28 02:07 UTC returned 2 balances, 50 transactions, 50 effects, 1 offer, 50 payments, 50 trades, 25 ledgers and 100 market assets; the account had zero liquidity-pool shares. Pool valuation is a proportional reserve estimate, not executable proceeds or P/L. Financial controls are clearly labeled as review; signed transaction execution, wallet creation/recovery, trustline mutation and actual settlement remain separate release blockers.
+
+An independent read-only Mainnet XLM/USDC probe also verified the exact order-book base and issued counter, 20 observed bid levels and 20 ask levels, and a complete 48-hour one-hour candle window. No wallet signing or financial submission was involved.

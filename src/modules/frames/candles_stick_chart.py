@@ -1,155 +1,118 @@
+"""Existing DEX candle frame using the validated Horizon candle importer."""
+from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
+import json
 import pandas as pd
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QLabel, QLineEdit, QMessageBox
-)
+from PySide6.QtCore import QTimer, Signal
+from PySide6.QtWidgets import QHBoxLayout,QFrame,QPushButton,QLineEdit,QComboBox
 from src.modules.frames.chart_canvas import MarketCanvas
-from stellar_sdk import Server, Asset, TransactionBuilder, Network
+from src.modules.frames.workspace_ui import style_layout,label,secondary,status_message,LatestQuery
+from stellar_sdk import Asset
+from stellarbot_app.market_data import acquire_history
 
 
 class DexTradingChart(QFrame):
-    """📈 Stellar DEX chart with EMA/SMA, order-book heatmap & Buy/Sell buttons."""
+    data_ready=Signal(object)
 
-    def __init__(self, parent=None, controller=None, pair=None):
+    def __init__(self,parent=None,controller=None,pair=None):
         super().__init__(parent)
-        self.controller = controller
-        self.bot = getattr(controller, "bot", None)
-        self.server = self.bot.server
-
-        # Assets
-        self.base_asset, self.counter_asset = pair or (Asset.native(), self.bot.buying)
-
-
-        # Chart setup
-        self.df = pd.DataFrame()
-        self.canvas = MarketCanvas(self.df, "candle", self)
-
-        # UI
+        self.controller=controller
+        self.bot=controller.bot
+        self.base_asset,self.counter_asset=pair or (Asset.native(),self.bot.buying)
+        self.df=pd.DataFrame()
+        self.canvas=MarketCanvas(self.df,"candle",self)
+        self.query=LatestQuery(self)
+        self.query.ready.connect(self._complete)
         self._init_ui()
         self._refresh_data()
-        self._setup_timer()
-
-        # Interactivity
-
-
-    # ------------------------------------------------------------------
-    # 🧱 UI SETUP
-    # ------------------------------------------------------------------
-    def _init_ui(self):
-        layout = QVBoxLayout(self)
-        toolbar = QHBoxLayout()
-
-        self._add_button(toolbar, "🔄 Refresh", self._refresh_data)
-        self._add_button(toolbar, "➕ Zoom In", lambda: self._zoom_chart(0.8))
-        self._add_button(toolbar, "➖ Zoom Out", lambda: self._zoom_chart(1.2))
-        self._add_button(toolbar, "💾 Save", self._save_chart)
-
-        # --- Trade Controls ---
-        self.amount_entry = QLineEdit()
-        self.amount_entry.setPlaceholderText("Amount (XLM)")
-        self.price_entry = QLineEdit()
-        self.price_entry.setPlaceholderText("Price (USDC)")
-
-        self.buy_btn = QPushButton("🟢 Buy")
-        self.sell_btn = QPushButton("🔴 Sell")
-        self.buy_btn.clicked.connect(lambda: self._execute_trade("buy"))
-        self.sell_btn.clicked.connect(lambda: self._execute_trade("sell"))
-        self.buy_btn.setEnabled(False)
-        self.sell_btn.setEnabled(False)
-        self.buy_btn.setToolTip("Wallet-authorized execution is not enabled.")
-        self.sell_btn.setToolTip("Wallet-authorized execution is not enabled.")
-
-        toolbar.addWidget(self.amount_entry)
-        toolbar.addWidget(self.price_entry)
-        toolbar.addWidget(self.buy_btn)
-        toolbar.addWidget(self.sell_btn)
-
-        self.status_label = QLabel("Status: Ready")
-        toolbar.addWidget(self.status_label)
-
-        layout.addLayout(toolbar)
-        layout.addWidget(self.canvas)
-        self.setLayout(layout)
-
-    def _add_button(self, layout, text, callback):
-        btn = QPushButton(text)
-        btn.clicked.connect(callback)
-        layout.addWidget(btn)
-
-    # ------------------------------------------------------------------
-    # ⏱ Auto Refresh
-    # ------------------------------------------------------------------
-    def _setup_timer(self):
-        self.timer = QTimer(self)
+        self.timer=QTimer(self)
         self.timer.timeout.connect(self._refresh_data)
-        self.timer.start(30000)  # 30s
+        self.timer.start(60000)
 
-    # ------------------------------------------------------------------
-    # 📊 Fetch Trades + Orderbook
-    # ------------------------------------------------------------------
+    def _init_ui(self):
+        layout=style_layout(self)
+        controls=QHBoxLayout()
+        self.interval=QComboBox()
+        for name,sec in (("15 minutes",900),("1 hour",3600),("4 hours",14400)):
+            self.interval.addItem(name,sec)
+        self.interval.setCurrentIndex(1)
+        self.interval.currentIndexChanged.connect(self._refresh_data)
+        controls.addWidget(self.interval)
+        controls.addWidget(secondary("Refresh",self._refresh_data))
+        controls.addWidget(secondary("Zoom +",lambda:self._zoom_chart(.8)))
+        controls.addWidget(secondary("Zoom −",lambda:self._zoom_chart(1.2)))
+        controls.addWidget(secondary("Save chart",self._save_chart))
+        controls.addStretch()
+        layout.addLayout(controls)
+        layout.addWidget(self.canvas,1)
+        ticket=QHBoxLayout()
+        self.amount_entry=QLineEdit()
+        self.amount_entry.setPlaceholderText("Base amount")
+        self.price_entry=QLineEdit()
+        self.price_entry.setPlaceholderText("Limit price (quote)")
+        self.buy_btn=QPushButton("Review buy")
+        self.sell_btn=secondary("Review sell",lambda:self._execute_trade("sell"))
+        self.buy_btn.clicked.connect(lambda:self._execute_trade("buy"))
+        for widget in (self.amount_entry,self.price_entry,self.buy_btn,self.sell_btn):
+            ticket.addWidget(widget)
+        layout.addLayout(ticket)
+        self.status_label=label("Awaiting completed candles","workspaceStatus")
+        layout.addWidget(self.status_label)
+        self.review_status=label("Order review only · no signing authority")
+        layout.addWidget(self.review_status)
+
     def _refresh_data(self):
+        if self.counter_asset is None:
+            status_message(self.status_label,"Select an exact issuer-qualified market.","idle")
+            return
+        if self.controller.offline:
+            status_message(self.status_label,"Offline workspace test; no external request.","idle")
+            return
+        interval=self.interval.currentData()
+        end=int(datetime.now(timezone.utc).timestamp())//interval*interval
+        base={"code":self.base_asset.code,"issuer":self.base_asset.issuer}
+        quote={"code":self.counter_asset.code,"issuer":self.counter_asset.issuer}
+        network=self.controller.network
+        # 48 completed candles. Gaps, pruning or provider errors block rather than fabricate.
+        status_message(self.status_label,"Requesting completed, validated candles…","loading")
+        self.query.submit(lambda:acquire_history(network,base,quote,interval,end-48*interval,end))
+
+    def _complete(self,result,error):
+        if self.controller.bot is not self.bot:
+            return
         try:
-            if self.counter_asset is None:
-                self.status_label.setText("Select an issuer-qualified market.")
-                return
-            self.status_label.setText("Fetching market data...")
-            trades_call = (
-                self.server.trades()
-                .for_asset_pair(self.base_asset, self.counter_asset)
-                .order(desc=True)
-                .limit(200)
-                .call()
-            )
-            records = trades_call.get("_embedded", {}).get("records", [])
-            if not records:
-                self.status_label.setText("⚠️ No trades available.")
-                return
-            data = []
-            for r in records:
-                ts = pd.to_datetime(r["ledger_close_time"])
-                price = float(r["price"]["n"]) / float(r["price"]["d"])
-                amount = float(r["base_amount"])
-                data.append([ts, price, amount])
+            if error or result is None or result.dataset is None:
+                raise ValueError
+            dataset=json.loads(result.dataset)
+            frame=pd.DataFrame(dataset["candles"])
+            frame["Date"]=pd.to_datetime(frame["open_time"],unit="s",utc=True)
+            frame=frame.set_index("Date")
+            for col in ("open","high","low","close","volume"):
+                frame[col]=pd.to_numeric(frame[col])
+            self.df=frame
+            self.canvas.set_frame(frame)
+            self.data_ready.emit(frame.copy())
+            status_message(self.status_label,f"{len(frame)} completed candles · {dataset['interval_seconds']}s · verified Horizon coverage","ready")
+        except Exception:
+            self.df=pd.DataFrame()
+            self.canvas.set_frame(self.df)
+            self.data_ready.emit(self.df.copy())
+            status_message(self.status_label,"Complete candle coverage unavailable. Change timeframe or refresh.","unavailable")
 
-            df = pd.DataFrame(data, columns=["Date", "Price", "Volume"])
-            df = df.set_index("Date").sort_index()
-            ohlc = df["Price"].resample("5min").ohlc()
-            ohlc["Volume"] = df["Volume"].resample("5min").sum()
-            ohlc.dropna(inplace=True)
+    def _execute_trade(self,side):
+        try:
+            amount=Decimal(self.amount_entry.text())
+            price=Decimal(self.price_entry.text())
+            if not all(v.is_finite() and v>0 for v in (amount,price)) or amount.as_tuple().exponent<-7:
+                raise ValueError
+        except (InvalidOperation,ValueError):
+            self.review_status.setText("Enter a valid positive base amount and limit price.")
+            return
+        self.review_status.setText(f"{side.upper()} review: {amount} {self.base_asset.code} at {price} {self.counter_asset.code} · estimated notional {amount*price}. Not an executable quote; no order built or submitted.")
 
-            # Indicators
-            ohlc["EMA20"] = ohlc["close"].ewm(span=20).mean()
-            ohlc["SMA50"] = ohlc["close"].rolling(window=50).mean()
-
-            self.df = ohlc
-            self._plot_chart()
-            self.status_label.setText("Recent public trades — not complete candle history")
-        except Exception as e:
-            self.status_label.setText(f"❌ Fetch error: {e}")
-            self.status_label.setStyleSheet("background-color: red")
-            print(e)
-
-    # ------------------------------------------------------------------
-    # 🧮 Plot Chart + Heatmap
-    # ------------------------------------------------------------------
-    def _plot_chart(self):
-        self.canvas.set_frame(self.df)
-
-    # ------------------------------------------------------------------
-    # 🛒 Execute Buy/Sell
-    # ------------------------------------------------------------------
-    def _execute_trade(self, side):
-        self.status_label.setText("Wallet-authorized execution is not enabled.")
-
-    # ------------------------------------------------------------------
-    # 🔍 Zoom + Save
-    # ------------------------------------------------------------------
-    def _zoom_chart(self, factor):
+    def _zoom_chart(self,factor):
         self.canvas.zoom(factor)
 
     def _save_chart(self):
         if self.canvas.save_dialog():
-            self.status_label.setText("Chart saved.")
-
-    def _on_scroll(self, event):
-        self._zoom_chart(0.8 if event.button == "up" else 1.25)
+            status_message(self.status_label,"Chart saved.","ready")

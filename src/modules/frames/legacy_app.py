@@ -18,7 +18,8 @@ from src.modules.engine.settings_manager import SettingsManager
 from src.modules.engine.smart_bot import SmartBot
 from src.modules.frames import about, help, home, login, preferences
 from src.modules.frames.theme_manager import ThemeManager
-from stellarbot_app.brand import brand_icon
+from stellarbot_app.brand import brand_icon, DESKTOP_STYLE
+from src.modules.frames.workspace_ui import WORKSPACE_STYLE
 from stellarbot_app.public_account import fetch_account
 
 
@@ -108,8 +109,13 @@ class StellarBot(QMainWindow):
         self.network = None
         self.account_snapshot = None
         self.research_window = None
+        self._retired_research = []
+        from stellarbot_app.research import ResearchConfig
+        self.research_config = ResearchConfig()
         self.setWindowTitle("StellarBot")
         self.setWindowIcon(brand_icon())
+        self.setStyleSheet(DESKTOP_STYLE + WORKSPACE_STYLE)
+        self.setMinimumSize(860, 580)
         self.setGeometry(100, 100, 1550, 850)
 
         # --- Logger ---
@@ -245,12 +251,32 @@ class StellarBot(QMainWindow):
 
     def logout(self, *, show_login=True):
         if self.bot is not None:
-            self.bot.stop()
+            self.bot.close_session()
         self.bot = None
         self.server = None
         self.account_id = ""
         self.network = None
         self.account_snapshot = None
+        if self.research_window is not None:
+            retired = self.research_window
+            self.research_window = None
+            if retired.close():
+                retired.deleteLater()
+            else:
+                # Cooperative cancellation is already requested by closeEvent.
+                # Never destroy a widget that still owns a running QThreadPool.
+                retired.hide()
+                self._retired_research.append(retired)
+                timer = QtCore.QTimer(retired)
+                timer.setInterval(250)
+                def finish():
+                    if not retired._busy and retired.close():
+                        timer.stop()
+                        if retired in self._retired_research:
+                            self._retired_research.remove(retired)
+                        retired.deleteLater()
+                timer.timeout.connect(finish)
+                timer.start()
         if show_login:
             self.show_frame("Login")
 
@@ -271,6 +297,8 @@ class StellarBot(QMainWindow):
         from stellarbot_app.research_workspace import ResearchWorkspace
         if self.research_window is None:
             self.research_window = ResearchWorkspace(self)
+            for key, value in self.research_config.__dict__.items():
+                self.research_window.fields[key].setText(str(value))
         self.research_window.show()
         self.research_window.raise_()
 
@@ -325,10 +353,14 @@ class StellarBot(QMainWindow):
                 self.tray_icon.hide()
         except Exception:
             pass
+        if any(view._busy for view in self._retired_research):
+            event.ignore()
+            return
         super().closeEvent(event)
 
 
 # ============================================================
 # Entry Point
 # ============================================================
+
 
