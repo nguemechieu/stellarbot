@@ -12,3 +12,6 @@ prune build
 prune dist
 global-exclude *.pyc *.pyo *.db *.sqlite *.log *.pkl *.csv *.exe
 
+
+recursive-include packaging/windows *.py *.nsi
+include stellarbot.ico
