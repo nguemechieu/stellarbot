@@ -12,7 +12,7 @@ WORKSPACES=("Dashboard","Account Assets","Market Assets","OrderBook","DexChartin
             "Forex News","Strategies","Liquidity Pool","Payments","Ledger")
 CHARTS=("candle","line","bar","renko","heikin-ashi")
 INTERVALS=(300,900,3600,14400,86400)
-ACTIVITY=("Recent market trades","My open offers","My trade history","Wallet assets")
+ACTIVITY=("Bot activity","Recent market trades","My open offers","My trade history","Wallet assets")
 PANELS=("markets","depth","ticket","activity","notebook","scroll")
 
 
@@ -92,6 +92,7 @@ SCOPED={
     "splitter":lambda v:_numbers(v,4,0,8192) and any(v),
     "dock":lambda v:_numbers(v,2,0,8192) and any(v),
     "activity":_enum(ACTIVITY),
+    "market_flow_tab":_enum((0,1)),
     "watchlist_mode":_enum((0,1)),
     "order_side":_enum(("buy","sell")),
     "order_type":_enum(("market","limit")),

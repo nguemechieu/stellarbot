@@ -320,3 +320,43 @@ def test_orderbook_rejects_conflicting_or_excessive_price_evidence():
     ):
         with pytest.raises(ValueError):
             levels({"bids":[row]},"bids")
+
+
+def test_desk_market_flow_bot_status_and_panel_keyboard(modern,monkeypatch):
+    from PySide6.QtCore import Qt
+    from stellarbot_app.workspace_preferences import WorkspacePreferences
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.resize(1440,900)
+    window.show()
+    app.processEvents()
+    assert view.market_flow.widget(0) is view.depth
+    assert view.market_flow.widget(1) is view.recent
+    assert view.activity.widget(0) is view.bot_activity
+    window.server_msg.update(status="RUNNING",message="Research signal HOLD",error="")
+    view.bot_activity.refresh()
+    assert view.bot_activity.state.text()=="RUNNING"
+    assert view.bot_activity.message.text()=="Research signal HOLD"
+    assert not view.bot_activity.stop.isEnabled()
+    view._focus_flow(1)
+    assert view.market_flow.currentIndex()==1
+    assert WorkspacePreferences.from_controller(window).get("market_flow_tab")==1
+    view._preset("activity")
+    view._focus_markets()
+    assert view.scroll.isVisible() and view.markets.isVisible()
+    assert view._panel_actions["markets"].isChecked()
+    view._panel_actions["markets"].trigger()
+    assert view.markets.isHidden()
+    view._panel_actions["markets"].trigger()
+    assert not view.markets.isHidden()
+    view._focus_flow(1)
+    window.show_frame("Preferences")
+    window.show_frame("Home")
+    restored=window.current_frame.tab_widget.currentWidget().layout().itemAt(0).widget()
+    assert restored.market_flow.currentIndex()==1
+    assert not restored.ticket.quantity.text()
+    assert not restored.ticket.review.isEnabled()
+    assert window.signing_session is None
+    restored._preset("activity")
+    restored._panel_actions["activity"].trigger()
+    assert not restored.scroll.isHidden()
