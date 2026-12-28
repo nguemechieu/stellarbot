@@ -78,7 +78,6 @@ def test_login_sign_once_revocation_and_confirmation(workspace,monkeypatch,tmp_p
     login=window.current_frame
     login.account_id_entry.setText(key.public_key)
     login.secret_key_entry.setText(key.secret)
-    login.signing_opt_in.setChecked(True)
     login.remember_me.setChecked(True)
     login.login_button.click()
     pump(app,lambda:isinstance(window.current_frame,Home))

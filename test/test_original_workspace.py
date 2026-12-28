@@ -98,7 +98,7 @@ def test_invalid_address_and_mismatched_key_never_request_provider(workspace):
     assert not login.secret_key_entry.text()
 
 
-def test_local_matching_key_is_not_retained_or_transmitted(workspace):
+def test_local_matching_key_is_confined_to_trading_session_and_not_transmitted(workspace):
     app, window = workspace
     login = window.current_frame
     test_key = Keypair.random()
@@ -115,6 +115,7 @@ def test_local_matching_key_is_not_retained_or_transmitted(workspace):
     assert test_key.secret not in SettingsManager.SETTINGS_FILE.read_text()
     assert window.bot.keypair.public_key == account
     assert not window.bot.keypair.can_sign()
+    assert window.signing_session.permits_manual_order("testnet",account)
 
 
 def test_provider_failure_keeps_login_and_allows_retry(workspace):

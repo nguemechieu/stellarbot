@@ -14,23 +14,10 @@ The displayed pair uses token symbols; the order ticket and submission progress 
   Amendment uses the remaining selling amount and buying units per selling unit;
   the old offer's liabilities are not credited during preflight, so some otherwise
   valid replacements may be refused. Cancellation removes only any surviving remainder.
-- Select **Enable trading** from the connected workspace header or order ticket. No logout, reconnection, chart reset, or order-term reset is needed. If the current network/account signer is still unlocked, approve manual Mainnet orders for its remaining time without re-entering the secret. If you used public-only login or the key was locked/expired, enter the matching secret once into the masked local authorization dialog; a new signer is valid for at most 15 minutes. Mainnet authorization explicitly permits real manual Buy/Sell, never a bot or other wallet operations, and is not saved or set globally. You can alternatively opt in at login. The Place click remains the authorization for each order; other wallet operations retain their separate controls. In the
-  integrated desk, select Buy or Sell, enter the base quantity and limit price,
-  then click **Place limit buy/sell**. That click authorizes exactly those terms:
-  fresh preflight, internal envelope construction, signing, atomic journal
-  reservation and submission occur without a second dialog confirmation or
-  any raw XDR entry/copy. The standalone order book opens the same compact
-  order form for quantity and price before its Place action.
-- An expired/replaced session, missing signing authority, unsupported network,
-  inadequate balance, pending hash or disabled Mainnet opt-in blocks placement.
-  The ticket shows the blocking reason and in-place **Enable trading** action when signing is unavailable,
-  and **Check outstanding transaction** even from a watch-only session. Uncertain
-  submission remains pending; check the ledger instead of resending. The receipt
-  shows confirmed ledger outcome or a specific reason (including spendable amount and reserves);
-  it never asks for a secret or XDR. For cancellation of resting offers use the separately
-  reviewed offer-management workflow or trusted external wallet.
-  Amendment and cancellation retain their separate exact-review workflow.
-  The existing shared journal and exact-envelope validation are used.
+- Sign in using the matching secret and the clearly labeled **Sign in and trade** button on the selected network. This one sign-in authorizes manual Buy, Sell, Amend and Cancel clicks during the active local session. A public-only login remains watch-only. If the signer was locked or expired, use **Enable trading** in the existing workspace; the active chart and order terms are preserved. Mainnet trading sign-in explicitly authorizes real asset operations; bots and other wallet operations retain separate controls.
+- Click **Place market/limit buy/sell** after entering terms. Preparation, exact signing, journal reservation, submission and ledger observation take place in the background. The button shows progress and prevents another click. A confirmed ledger operation refreshes wallet and account activity without opening a receipt modal. Failures and uncertain results appear inline and never trigger automatic retry. Detailed public hashes, fees, expiry, exact intent and observed results remain in the Execution Monitor or account activity; confirmation is not proof of fill.
+- Select an account-owned offer and click **Cancel selected** to cancel its remaining amount, or **Amend selected** to enter new amount and price in a compact edit form. The Apply click authorizes the exact amendment, not another financial action. Previous offer state is re-read and verified; the same signer, pending journal and fresh sequence/threshold checks apply.
+- An expired/replaced session, missing signing authority, unsupported network, inadequate available balance, or pending transaction blocks placement. **Check outstanding transaction** performs read-only inline reconciliation even from a watch-only session. Do not retry an uncertain result. Raw XDR and secret keys are never requested by the trading ticket.
 - Transaction confirmation means an operation was included successfully, not that the
   order was fully filled. Refresh Active Offers and Trade History to inspect subsequent
   fills; a resting offer does not expire with the transaction. Offers can be filled by

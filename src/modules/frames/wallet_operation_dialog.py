@@ -185,7 +185,7 @@ class PendingOperationJournal:
     def reserve_direct_order(self,key,prepared,kind):
         """Atomically claim an order before dispatch, including the same hash."""
         with self._write_lock():
-            if kind not in ("buy","sell","market_buy","market_sell") or (prepared.network,prepared.account)!=key:
+            if kind not in ("buy","sell","market_buy","market_sell","amend","cancel") or (prepared.network,prepared.account)!=key:
                 raise WalletOperationError("Invalid order scope.")
             if key in self:
                 raise WalletOperationError("An operation is already pending. Check its ledger status first.")
