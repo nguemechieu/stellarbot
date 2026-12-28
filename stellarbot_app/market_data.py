@@ -325,7 +325,11 @@ def write_new_bytes(path, data):
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        os.link(temp, target)
+        if os.name == "nt":
+            # Windows rename is atomic on the same volume and refuses existing targets.
+            os.rename(temp, target)
+        else:
+            os.link(temp, target)
     except FileExistsError:
         raise MarketDataError("Output file already exists; choose a new filename.") from None
     except OSError:
