@@ -39,6 +39,18 @@ def main(argv=None):
             account = Keypair.from_raw_ed25519_public_key(bytes([1]) * 32).public_key
             window.open_account(AccountSnapshot(account, "testnet", 1, datetime.now(timezone.utc),
                 (Balance("XLM", "", Decimal("1"), None, "native"),)))
+            # Offline installed-wheel regression: import and construct each
+            # original workspace frame instead of only displaying Dashboard.
+            from importlib import import_module
+            from src.modules.frames.home import FRAME_MODULES
+            home = window.current_frame
+            for index, (module, name) in enumerate(FRAME_MODULES.values()):
+                home.tab_widget.setCurrentIndex(index)
+                app.processEvents()
+                cls = getattr(import_module(f"src.modules.frames.{module}"), name)
+                if home.tab_widget.widget(index).findChild(cls) is None:
+                    raise RuntimeError(f"Installed workspace frame failed: {name}")
+            home.tab_widget.setCurrentIndex(0)
         window.open_research()
         QTimer.singleShot(100, window.close)
         QTimer.singleShot(120, app.quit)
@@ -67,4 +79,5 @@ def research_main(argv):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 

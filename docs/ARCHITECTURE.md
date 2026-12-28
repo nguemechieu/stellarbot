@@ -22,3 +22,8 @@ The release package includes the original frame and engine modules so the origin
 
 See [release readiness](RELEASE_READINESS.md) for the remaining trading gates.
 
+
+
+## Modern workspace data flow
+
+The existing SmartBot owns a session-scoped WorkspaceRecords cache. One bounded refresh worker reads the selected account and recent Horizon transactions, effects, offers, payments, trades, ledgers, market catalog and account liquidity-pool positions. Each endpoint has independent availability and timestamps. A failed read preserves previously observed records as stale, not zero. Original record frames share a sortable/filterable RecordPanel with explicit record identity for Details and Copy; duplicated Ledger headings route users to the original Activity frames. DEX chart and order-book reads use a single outstanding latest-generation worker per source, and chart variants share the exact same accepted candle observations. Research risk controls use the existing ResearchConfig validator and paper report, never a live risk engine. Logout closes the public session, stops research and safely cancels retired work. No financial submission authority is added.

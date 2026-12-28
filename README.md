@@ -12,11 +12,17 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 > **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live orders, move funds, create wallets, change trustlines, or sign transactions. Mainnet access provides public observations, not live execution. The original transaction controls are preserved, but live submission remains disabled pending verification. Do not run older exposed-key builds with real funds.
 
+## Modern desktop workspace
+
+The original Login, Home, Dashboard and all 16 frame classes now share a unified navy-and-teal workspace. Navigation is grouped into Account, Markets, Trading and Activity, while the existing SmartBot and chart/strategy workflows remain intact. Duplicate headings, synthetic performance tables and inactive file/menu placeholders were consolidated; no account or financial data is deleted.
+
+Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. Order and payment review controls are not executable quotes or live authorization.
+
 ## Current features
 
 | Capability | Status |
 | --- | --- |
-| Original Login, Home, Dashboard and 16 workspace tabs | Restored; public account session, Testnet default |
+| Original Login, Home, Dashboard and 16 workspace tabs | Modernized in place; grouped navigation, public account session, Testnet default |
 | Stellar Testnet and Mainnet account monitoring | Available through the original workspace or optional monitor |
 | Asset balances and trustline inspection | Available; exact issuer and liquidity-pool identity, not just token symbol |
 | Historical market data | Available through the read-only Horizon importer |
@@ -29,13 +35,14 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 ### Verified evidence
 
 - A read-only Mainnet XLM/USDC historical import covered 48 of 48 hourly candles from December 26 to December 28, 2026 UTC, with zero missing buckets and verified Horizon network/ledger bounds. See [market data evidence](docs/MARKET_DATA.md).
-- Automated tests exercise the supported application on Windows and Linux across Python 3.11, 3.12 and 3.13, including an 80% minimum coverage gate, clean-wheel installation and GUI smoke tests. See the [current CI results](https://github.com/nguemechieu/stellarbot/actions/workflows/python-app.yml) for the exact revision; passing tests are not on-chain trading evidence.
+- Automated tests exercise the supported application on Windows and Linux across Python 3.11, 3.12 and 3.13, including an 80% minimum coverage gate, clean-wheel installation and GUI smoke tests. The wheel check verifies the pinned Qt components and opens all 16 original workspace frames using an offline fixture. See the current CI for verification of that change. See the [current CI results](https://github.com/nguemechieu/stellarbot/actions/workflows/python-app.yml) for the exact revision; passing tests are not on-chain trading evidence.
 
 ## Getting started
 
 ### Requirements
 
-- Python 3.11–3.13 and Git.
+- Python 3.11–3.13 and Git (the package metadata, CI matrix, and Docker build use this supported range).
+- Qt for Python is installed through the single pinned `PySide6==6.12.1` dependency, which brings matching Essentials, Addons and Shiboken packages. Do not add separate unpinned Qt packages.
 - Windows or Linux (automated CI matrix); macOS is not independently validated.
 - An internet connection for Horizon account observations and data acquisition. Offline research and the smoke test do not require live financial access.
 - No private key, API credential or wallet seed is required for public-account login. The original masked key field permits optional local matching only; it is cleared immediately and never saved or sent to a provider.
@@ -168,4 +175,5 @@ Report ordinary bugs through [GitHub Issues](https://github.com/nguemechieu/stel
 ## License
 
 [Apache License 2.0](LICENSE). StellarBot is an independent application; it is not an official Stellar Development Foundation product.
+
 

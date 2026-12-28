@@ -84,7 +84,7 @@ class MarketCanvas(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.fillRect(self.rect(), QColor("#101820"))
         painter.setPen(QColor("#B0BEC5"))
-        painter.drawText(12, 20, self.mode.upper() + " · observed data / no execution")
+        painter.drawText(12, 20, self.mode.upper() + " · completed observations / no execution")
         rows = self.rows[-self.visible_count:]
         if not rows:
             painter.drawText(self.rect(), Qt.AlignCenter, "No validated chart data available")
@@ -133,6 +133,9 @@ class MarketCanvas(QWidget):
             painter.drawText(12,self.height()-8,"EMA 20")
             painter.setPen(QColor("#78D3E9"))
             painter.drawText(80,self.height()-8,"SMA 50")
+        if self.date_labels:
+            painter.setPen(QColor("#B0BEC5"))
+            painter.drawText(QRectF(12, self.height()-33, max(1,self.width()-28), 18), Qt.AlignRight, self.date_labels[-1][:16] + " UTC")
         if self.mode=="line":
             painter.setPen(QPen(QColor("#45D8AE"),2))
             painter.drawPath(path)
@@ -143,3 +146,4 @@ class MarketCanvas(QWidget):
         if path:
             return self.grab().save(path, "PNG")
         return False
+
