@@ -271,6 +271,8 @@ class StellarBot(QMainWindow):
         if self.signing_session is not None:
             self.signing_session.revoke()
             self.signing_session=None
+            if self.bot is not None and self.bot.automation is not None:
+                self.bot.stop()
 
     def logout(self, *, show_login=True):
         self.revoke_signing()
@@ -311,6 +313,35 @@ class StellarBot(QMainWindow):
             self.show_error("Sign in to your Stellar account first.")
             return
         self.bot.start()
+
+    def configure_automated_bot(self):
+        if self.bot is None or self.offline or not self.signing_remaining():
+            self.show_error("Sign in with local signing enabled to authorize an automated bot.")
+            return
+        from src.modules.frames.bot_mandate_dialog import BotMandateDialog
+        dialog=BotMandateDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def start_automated_bot(self, mandate):
+        from src.modules.engine.bot_execution import BotExecutor
+        from src.modules.frames.wallet_operation_dialog import PendingOperationJournal
+        from stellarbot_app.wallet_operations import WalletOperationError
+        if self.bot is None or self.offline or not self.signing_remaining():
+            raise WalletOperationError("No current local signing authorization.")
+        bot, signer=self.bot,self.signing_session
+        if (mandate.network,mandate.account)!=(self.network,self.account_id):
+            raise WalletOperationError("Bot mandate account or network mismatch.")
+        if mandate.expires>int(__import__("time").time())+self.signing_remaining():
+            raise WalletOperationError("Mandate outlasts signing authorization.")
+        if bot.running or (bot.thread and bot.thread.is_alive()):
+            raise WalletOperationError("Stop the existing bot first.")
+        if (mandate.network,mandate.account) in PendingOperationJournal():
+            raise WalletOperationError("Reconcile the pending wallet transaction before starting the bot.")
+        executor=BotExecutor(mandate,signer,lambda: self.bot is bot and self.signing_session is signer
+            and (self.network,self.account_id)==(mandate.network,mandate.account)
+            and not self.offline and not bot._stop_event.is_set(),journal_factory=PendingOperationJournal)
+        bot.start_automation(executor)
 
     def stop_bot(self):
         if self.bot is not None:

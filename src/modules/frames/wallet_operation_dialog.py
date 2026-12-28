@@ -83,7 +83,7 @@ class PendingOperationJournal:
         raw=self.settings.value("intent_history/"+"/".join(key)+"/"+tx_hash,"")
         try:
             value=json.loads(raw)
-            if value.get("intent") in ("EXPORTED_UNSIGNED","SUBMISSION_REQUESTED","CHECK_ONLY") and value.get("kind") in ("trust","pool","withdraw","remove","remove_pool","buy","sell","amend","cancel","unknown"):
+            if value.get("intent") in ("EXPORTED_UNSIGNED","SUBMISSION_REQUESTED","CHECK_ONLY") and value.get("kind") in ("trust","pool","withdraw","remove","remove_pool","buy","sell","amend","cancel","bot_buy","bot_sell","unknown"):
                 return value
         except (ValueError,TypeError,AttributeError):
             pass
@@ -154,6 +154,32 @@ class PendingOperationJournal:
                 raise WalletOperationError("Pending transaction changed; no release.")
             self.pop(key)
         return value.state
+
+    def bot_candle_seen(self,key,market_hash,candle):
+        if not re.fullmatch(r"[0-9a-f]{64}",market_hash) or type(candle) is not int or candle<0:
+            raise WalletOperationError("Invalid bot candle identity.")
+        self._sync()
+        value=self.settings.value("bot_candle/"+"/".join(key)+"/"+market_hash)
+        if value is None:
+            return False
+        try:
+            recorded=int(value)
+            if recorded<0:
+                raise ValueError
+        except (TypeError,ValueError):
+            raise WalletOperationError("Bot candle journal is invalid.") from None
+        return recorded>=candle
+
+    def reserve_bot(self,key,market_hash,candle,prepared,side):
+        with self._write_lock():
+            if side not in ("BUY","SELL") or (prepared.network,prepared.account)!=key:
+                raise WalletOperationError("Invalid bot journal scope.")
+            if key in self or self.bot_candle_seen(key,market_hash,candle):
+                raise WalletOperationError("A transaction or this candle is already reserved.")
+            self.setitem_locked(key,(prepared.tx_hash,prepared.expires))
+            self.mark_intent_locked(key,"SUBMISSION_REQUESTED","bot_"+side.lower())
+            self.settings.setValue("bot_candle/"+"/".join(key)+"/"+market_hash,candle)
+            self._sync()
 
     def _sync(self):
         self.settings.sync()
