@@ -1,4 +1,4 @@
-"""TradeAdviser-inspired desktop panels; all execution uses existing wallet review."""
+"""TradeAdviser-inspired desktop panels; all execution uses existing wallet validation."""
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from os import environ
@@ -229,7 +229,7 @@ class OrderTicket(QFrame):
             button.clicked.connect(lambda _, s=side: self.set_side(s))
             sides.addWidget(button)
         layout.addLayout(sides)
-        layout.addWidget(label("Limit order · funded spot only"))
+        layout.addWidget(label("Funded limit order · may remain open and fill after logout."))
         self.quantity_label = label("Base quantity")
         layout.addWidget(self.quantity_label)
         self.quantity = QLineEdit()
@@ -248,8 +248,9 @@ class OrderTicket(QFrame):
         layout.addWidget(self.balance)
         self.mode = label("")
         layout.addWidget(self.mode)
-        self.review = QPushButton("Review limit buy…")
-        self.review.setAccessibleName("Review wallet-authorized limit order")
+        self.review = QPushButton("Place limit buy")
+        self.review.setAccessibleName("Place wallet-authorized limit order")
+        self.review.setToolTip("Submit the exact pair, amount and price. Maximum network fee 0.01 XLM; balance and reserves checked first.")
         self.review.clicked.connect(self.open_review)
         layout.addWidget(self.review)
         self.status = label("No order submitted.", "workspaceStatus")
@@ -288,7 +289,7 @@ class OrderTicket(QFrame):
             self.pair = pair
             self.quantity.clear()
             self.price.clear()
-            status_message(self.status, "New market · review a new order.", "idle")
+            status_message(self.status, "New market · enter order terms.", "idle")
         if pair:
             base, quote = pair
             self.market.setText(f"{base.code} / {quote.code}")
@@ -309,7 +310,7 @@ class OrderTicket(QFrame):
         self.side = side
         self.buy.setChecked(side == "buy")
         self.sell.setChecked(side == "sell")
-        self.review.setText(f"Review limit {side}…")
+        self.review.setText(f"Place limit {side}")
         self.review.setProperty("side", side)
         self.review.style().unpolish(self.review)
         self.review.style().polish(self.review)
@@ -334,14 +335,14 @@ class OrderTicket(QFrame):
                 valid = True
             except (ValueError, InvalidOperation, ArithmeticError):
                 pass
-        self.review.setEnabled(valid and self.current())
+
         rows, observed = current_balances(self.controller, self.bot, self.scope)
         if self.pair:
             exacts = pair_text(self.pair)
             text=("Observed balances\n" +
                 "\n".join(f"{a.code}: {balance_display(rows, exact)}"
                           for a, exact in zip(self.pair, exacts)) +
-                "\nNot spendable · checked at review.")
+                "\nNot spendable · checked before placement.")
             if self.balance.text()!=text:
                 self.balance.setText(text)
             self.balance.setToolTip(pair_tooltip(self.pair))
@@ -358,17 +359,19 @@ class OrderTicket(QFrame):
         allowed = environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") == "1"
         signer=getattr(self.controller,"signing_session",None)
         local=signer is not None and signer.permits(*self.scope)
+        self.review.setEnabled(valid and self.current() and local and (not mainnet or allowed))
         self.mode.setText("Offline / retired session" if not self.current() else
-                          "Mainnet · review only; submission disabled" if mainnet and not allowed else
-                          f"{self.scope[0].capitalize()} · local signing enabled; confirm each order" if local else
-                          f"{self.scope[0].capitalize()} · external wallet signature required")
+                          "Mainnet · order placement disabled" if mainnet and not allowed else
+                          f"{self.scope[0].capitalize()} · local signing enabled; click Place to submit" if local else
+                          f"{self.scope[0].capitalize()} · sign in with local signing enabled")
 
     def use_price(self, pair, price):
         if pair == self.pair and self.current():
             self.price.setText(str(price))
 
     def open_review(self):
-        if not self.current():
+        self.refresh_ticket()
+        if not self.review.isEnabled():
             return
         try:
             qty, price = self.terms()
@@ -377,10 +380,12 @@ class OrderTicket(QFrame):
         from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
         base, quote = pair_text(self.pair)
         dialog = WalletOperationDialog(self, self.controller, self.side, first=base,
-                                       second=quote, quantity=qty, limit_price=price)
+                                       second=quote, quantity=qty, limit_price=price, auto_place=True)
         dialog.exec()
+        if dialog.attempted:
+            self.quantity.clear()
+        status_message(self.status, dialog.status.text(), "idle")
         dialog.deleteLater()
-        status_message(self.status, "Review closed · check offers or transaction status.", "idle")
 
 
 class RecentTrades(QFrame):

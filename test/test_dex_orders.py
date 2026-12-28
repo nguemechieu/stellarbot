@@ -141,3 +141,133 @@ def test_terminal_switches_depth_to_exact_active_market():
     assert view.depth.pair_selector.currentData()==first and "—" in view.close_metric.text()
     assert view.depth.status_label.text().startswith("Offline")
     view.close()
+
+
+@pytest.mark.parametrize("side,cls",[("buy",ManageBuyOffer),("sell",ManageSellOffer)])
+def test_one_click_local_limit_order(side,cls,monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from src.modules.engine.session_signing import SessionSigner
+    from src.modules.frames import wallet_operation_dialog as module
+    from test_original_workspace import pump
+    app=QApplication.instance() or QApplication([])
+    calls=[]
+    signer=SessionSigner(KEY,"testnet",ACCOUNT)
+    controller=SimpleNamespace(network="testnet",account_id=ACCOUNT,signing_session=signer,
+        bot=SimpleNamespace(refresh_public_records=lambda:None),offline=False)
+    journal=module.PendingOperationJournal(QSettings(str(tmp_path/"direct.ini"),QSettings.IniFormat))
+    journal_type=type(journal)
+    monkeypatch.setattr(module,"PendingOperationJournal",lambda:journal)
+    monkeypatch.setattr(module,"prepare_limit",lambda *args:prepare_limit(*args,getter=provider()))
+    monkeypatch.setattr(module,"verify_local_submission",lambda prepared:None)
+    def post(prepared,raw):
+        assert journal[("testnet",ACCOUNT)]==(prepared.tx_hash,prepared.expires)
+        signed=TransactionEnvelope.from_xdr(raw,PASSPHRASES["testnet"])
+        assert signed.hash_hex()==prepared.tx_hash
+        assert len(signed.signatures)==1
+        KEY.verify(signed.hash(),signed.signatures[0].signature)
+        op,=signed.transaction.operations
+        assert isinstance(op,cls) and Decimal(op.amount)==10 and op.price.n==1 and op.price.d==5
+        calls.append(prepared.tx_hash)
+    monkeypatch.setattr(module,"submit_signed",post)
+    monkeypatch.setattr(module,"observe_execution",lambda *args:None)
+    monkeypatch.setattr(QMessageBox,"question",lambda *args:pytest.fail("Unexpected second confirmation"))
+    dialog=module.WalletOperationDialog(None,controller,side,first="XLM",second=TOKEN,
+        quantity="10",limit_price="0.2",auto_place=True)
+    dialog.show()
+    assert dialog.copy.isHidden() and dialog.signed.isHidden() and dialog.submit.isHidden()
+    assert dialog.local_submit.isHidden()
+    pump(app,lambda:not dialog.busy and dialog.attempted)
+    assert len(calls)==1 and journal.intent(dialog.key)=="SUBMISSION_REQUESTED"
+    assert "do not submit" in dialog.status.text()
+    assert not dialog.prepare.isEnabled() and dialog.check.isEnabled()
+    dialog._prepare();dialog._submit_local();dialog._submit();dialog._copy()
+    assert len(calls)==1
+    assert not dialog.signed.toPlainText()
+    # Second process must reject even an identical hash, not just a different one.
+    journal2=journal_type(QSettings(str(tmp_path/"direct.ini"),QSettings.IniFormat))
+    with pytest.raises(WalletOperationError,match="already pending"):
+        journal2.reserve_direct_order(dialog.key,dialog.prepared,side)
+    dialog.close()
+
+
+@pytest.mark.parametrize("case",["no_signer","mainnet_disabled","revoke_prepare","replace_prepare","revoke_preflight","insufficient","wrong_terms"])
+def test_direct_limit_fail_closed(case,monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+    from src.modules.engine.session_signing import SessionSigner
+    from src.modules.frames import wallet_operation_dialog as module
+    from test_original_workspace import pump
+    app=QApplication.instance() or QApplication([])
+    network="mainnet" if case=="mainnet_disabled" else "testnet"
+    monkeypatch.delenv("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS",raising=False)
+    signer=SessionSigner(KEY,network,ACCOUNT)
+    controller=SimpleNamespace(network=network,account_id=ACCOUNT,
+        signing_session=None if case=="no_signer" else signer,bot=object(),offline=False)
+    journal=module.PendingOperationJournal(QSettings(str(tmp_path/"direct.ini"),QSettings.IniFormat))
+    monkeypatch.setattr(module,"PendingOperationJournal",lambda:journal)
+    preparations=[]
+    def prepare(*args):
+        preparations.append(args)
+        if case=="revoke_prepare":
+            signer.revoke()
+        elif case=="replace_prepare":
+            controller.signing_session=SessionSigner(KEY,network,ACCOUNT)
+        if case=="wrong_terms":
+            args=(*args[:-2],"11",args[-1])
+        return prepare_limit(*args,getter=provider(usdc="0" if case=="insufficient" else "100"))
+    monkeypatch.setattr(module,"prepare_limit",prepare)
+    def verify(prepared):
+        if case=="revoke_preflight":
+            signer.revoke()
+    monkeypatch.setattr(module,"verify_local_submission",verify)
+    calls=[]
+    monkeypatch.setattr(module,"submit_signed",lambda *args:calls.append(args))
+    monkeypatch.setattr(module,"observe_execution",lambda *args:None)
+    dialog=module.WalletOperationDialog(None,controller,"buy",first="XLM",second=TOKEN,
+         quantity="10",limit_price="0.2",auto_place=True)
+    pump(app,lambda:not dialog.busy)
+    assert not calls
+    assert len(preparations)==(0 if case in ("no_signer","mainnet_disabled") else 1)
+    assert (dialog.key in journal)==(case=="revoke_preflight")
+    assert dialog.signed.isHidden() and dialog.copy.isHidden()
+    dialog.close()
+
+
+def test_standalone_place_click_confirmed_on_ledger_not_fill(monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication
+    from src.modules.engine.session_signing import SessionSigner
+    from src.modules.frames import wallet_operation_dialog as module
+    from stellarbot_app.execution_monitor import ExecutionEvidence
+    from test_original_workspace import pump
+    app=QApplication.instance() or QApplication([])
+    calls=[]
+    refresh=[]
+    controller=SimpleNamespace(network="testnet",account_id=ACCOUNT,
+        signing_session=SessionSigner(KEY,"testnet",ACCOUNT),
+        bot=SimpleNamespace(refresh_public_records=lambda:refresh.append(True)),offline=False)
+    journal=module.PendingOperationJournal(QSettings(str(tmp_path/"standalone.ini"),QSettings.IniFormat))
+    monkeypatch.setattr(module,"PendingOperationJournal",lambda:journal)
+    monkeypatch.setattr(module,"prepare_limit",lambda *args:prepare_limit(*args,getter=provider()))
+    monkeypatch.setattr(module,"verify_local_submission",lambda *args:None)
+    monkeypatch.setattr(module,"submit_signed",lambda prepared,raw:calls.append(prepared.tx_hash))
+    def confirmed(network,account,digest,expires):
+        stamp=datetime.now(timezone.utc).isoformat()
+        return ExecutionEvidence(network,account,digest,expires,"CONFIRMED",stamp,100,stamp,1,100)
+    monkeypatch.setattr(module,"observe_execution",confirmed)
+    dialog=module.WalletOperationDialog(None,controller,"sell",first="XLM",second=TOKEN)
+    dialog.show()
+    assert not calls and not dialog.busy
+    dialog.fields["quantity"].setText("10")
+    dialog.fields["price"].setText("0.2")
+    dialog.prepare.click()
+    pump(app,lambda:bool(refresh) and not dialog.busy)
+    assert len(calls)==1 and dialog.key not in journal
+    assert journal.evidence(dialog.key,calls[0]).state=="CONFIRMED"
+    assert "not a fill confirmation" in dialog.status.text()
+    assert not dialog.prepare.isEnabled()
+    dialog.close()

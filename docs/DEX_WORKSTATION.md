@@ -3,8 +3,8 @@
 The original **DEX terminal** (DexCharting) frame follows the desktop adaptation of
 TradeAdviser's Stellar trading desk: searchable market/watchlist rail, chart tabs,
 order book, one funded-spot order ticket, and a lower account activity dock.
-Panels can be hidden or resized. Smaller windows collapse the market rail and
-depth initially and scroll rather than squeeze controls into each other.
+Panels can be hidden or resized. Smaller windows collapse the optional market rail
+and scroll rather than squeeze controls into each other.
 
 - Markets retain exact base and quote issuer identities. Use the watchlist
   manager to add custom markets, scan, configure alerts, or stream selected
@@ -17,11 +17,13 @@ depth initially and scroll rather than squeeze controls into each other.
 - Click a fresh book level to populate the limit price, not to place an order.
   Observed balances and order values are indicative. No automatic sizing,
   market orders, or assumed spendability are added.
-- Buy/Sell opens the existing wallet review dialog; the same exact-asset,
-  reserve, trustline, available balance, fee, sequence, expiry, signature and
-  outstanding-transaction checks apply. Mainnet submission still requires
-  the existing explicit opt-in and user-confirmed exact signed XDR, using the optional time-limited local session or an external wallet. Offline and retired
-  sessions cannot open the ticket for execution.
+- Select Buy/Sell, enter the quantity and limit price, then click **Place limit
+  buy/sell** to submit immediately with the authorized local session. The
+  app constructs and signs the envelope internally; no raw XDR or second
+  confirmation appears. The exact-asset, reserve, trustline, available balance,
+  fee, sequence, expiry, signature and outstanding-transaction checks still
+  apply. Mainnet requires its existing opt-in; offline or retired sessions
+  cannot execute.
 - The activity dock distinguishes public recent market trades from the
   account's open offers, its recent trade history and wallet assets.
   Offer management and execution monitoring are the original workflows.
@@ -30,7 +32,7 @@ depth initially and scroll rather than squeeze controls into each other.
   classification.
 
 No financial operation is submitted by selecting a market, a chart, a book
-price, or the order ticket. The public login flow, original frame identifiers,
+price, or the Buy/Sell side selector. Only the explicit Place action submits. The public login flow, original frame identifiers,
 SmartBot and mainnet/autonomous execution gates are unchanged.
 
 The desk now uses a compact amber-accented terminal header and Market desk,

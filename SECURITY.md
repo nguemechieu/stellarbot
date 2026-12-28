@@ -2,7 +2,22 @@
 
 This is a development release candidate, not a live trading release. Public login is read-only. A masked optional key field checks the matching public key locally; the input is cleared immediately and the seed is never sent or persisted. If the user explicitly opts in, a matching keypair is retained only by a desktop session signer, for at most 15 minutes. Logout, Lock signing, account/network change and expiry revoke it. The research engine remains public-key only. An explicitly authorized automated conversion executor may use the separate scoped session signer; the bot does not receive a raw key.
 
-Every supported manual Classic wallet operation still requires exact review and explicit confirmation. The signer checks source, network, hash, operation allowlist and expiry; a fresh Horizon preflight checks account sequence and master-key threshold before app submission. The pending-hash journal and Mainnet opt-in are unchanged. Unsupported/multisignature transactions require an external wallet. Manual operations never sign automatically. A separately approved, short-lived automated mandate permits direct, price-bounded self-conversions only; the pending journal blocks unsettled transactions and duplicate candle execution. Default research mode never signs. Mainnet automated operation requires both independent flags and remains unverified.
+Manual Classic limit Buy/Sell requires an exact issuer-qualified pair, quantity,
+limit price and explicit Place click within a matching active local signing
+session. The app prepares and signs internally, with no second confirmation
+or raw XDR in that flow. Other supported manual wallet operations retain
+separate review and confirmation. The signer checks source, network, hash,
+operation allowlist and expiry; a fresh Horizon preflight checks account
+sequence and master-key threshold before submission. The shared journal
+atomically reserves a pending direct order, refusing even a duplicate hash.
+An expired/replaced signing session blocks dispatch. Mainnet opt-in is
+unchanged. Unsupported/multisignature orders cannot use direct local
+placement. A resting limit offer may fill after the session ends; it is not
+new signing authority. A separately approved, short-lived automated mandate
+permits direct, price-bounded self-conversions only; the pending journal blocks
+unsettled transactions and duplicate candle execution. Default research mode
+never signs. Mainnet automated operation requires both independent flags and
+remains unverified.
 
 This is software signing in process memory, not hardware-backed storage or guaranteed memory zeroization. A compromised computer, debugger, malware, crash dump or swap may expose memory. Prefer an external hardware or trusted wallet for significant funds. Never use a previously exposed seed. No live transactions have been performed by these tests.
 

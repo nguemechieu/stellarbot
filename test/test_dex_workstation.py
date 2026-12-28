@@ -13,7 +13,7 @@ from src.modules.frames.dex_terminal_panels import RecentTrades
 from test_modern_workspace import modern, open_page, pump, I, B
 
 
-def test_terminal_layout_and_exact_pair_review(modern, monkeypatch, tmp_path):
+def test_terminal_layout_and_exact_pair_placement(modern, monkeypatch, tmp_path):
     app, window=modern
     view=open_page(app,window,"DexCharting")
     view.resize(1400,900)
@@ -32,16 +32,19 @@ def test_terminal_layout_and_exact_pair_review(modern, monkeypatch, tmp_path):
     class Review(QDialog):
         def __init__(self,parent,controller,kind,**kwargs):
             super().__init__(parent)
+            self.attempted=False
+            self.status=SimpleNamespace(text=lambda:"No order placed.")
             calls.append((controller,kind,kwargs))
         def exec(self):
             return QDialog.Rejected
     monkeypatch.setattr("src.modules.frames.wallet_operation_dialog.WalletOperationDialog",Review)
     # Only handoff to the injected dialog; no network request or signing.
     window.offline=False
+    monkeypatch.setattr(window,"signing_session",SimpleNamespace(permits=lambda *_:True))
     try:
         view.ticket.set_side("sell")
-        view.ticket.open_review()
-        assert calls==[(window,"sell",dict(first=pair_text(first)[0],second=pair_text(first)[1],quantity="2",limit_price="1.5"))]
+        view.ticket.review.click()
+        assert calls==[(window,"sell",dict(first=pair_text(first)[0],second=pair_text(first)[1],quantity="2",limit_price="1.5",auto_place=True))]
         assert "Observed balance" in view.ticket.balance.text()
     finally:
         window.offline=True
@@ -155,7 +158,7 @@ def test_compact_terminal_preserves_ticket_and_chart(modern):
     view.scroll.ensureWidgetVisible(view.ticket.review)
     pump(app,lambda: view.scroll.viewport().rect().contains(
         view.ticket.review.geometry().translated(view.ticket.mapTo(view.scroll.viewport(),view.ticket.rect().topLeft()))))
-    assert view.ticket.review.text()=="Review limit sell…"
+    assert view.ticket.review.text()=="Place limit sell"
     assert not view.ticket.review.isEnabled()  # offline remains fail-closed
     assert not view.ticket.isHidden()
     assert not view.notebook.isHidden()
