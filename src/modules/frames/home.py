@@ -81,10 +81,27 @@ class Home(QFrame):
         account_label=label(f"{account[:8]}…{account[-6:]}", "workspaceChip")
         account_label.setToolTip(account)
         row.addWidget(account_label)
-        row.addWidget(label(f"{self.controller.network.upper()} · PUBLIC SESSION", "workspaceChip"))
+        self.signing_state=label(f"{(self.controller.network or 'disconnected').upper()} · PUBLIC SESSION", "workspaceChip")
+        row.addWidget(self.signing_state)
+        self.lock_signing=secondary("Lock signing",self._lock_signing)
+        row.addWidget(self.lock_signing)
+        self.signing_timer=QTimer(self)
+        self.signing_timer.timeout.connect(self._update_signing_state)
+        self.signing_timer.start(1000)
+        self._update_signing_state()
         row.addWidget(secondary("Refresh", self._refresh_activity))
         row.addWidget(secondary("Log out", self.controller.logout))
         layout.addWidget(bar)
+
+    def _lock_signing(self):
+        self.controller.revoke_signing()
+        self._update_signing_state()
+
+    def _update_signing_state(self):
+        remaining=self.controller.signing_remaining()
+        self.signing_state.setText(f"{(self.controller.network or 'disconnected').upper()} · Signing {remaining//60:02d}:{remaining%60:02d}"
+                                   if remaining else f"{(self.controller.network or 'disconnected').upper()} · PUBLIC SESSION")
+        self.lock_signing.setVisible(bool(remaining))
 
     def _refresh_activity(self):
         if self.controller.bot is not None and not self.controller.offline:

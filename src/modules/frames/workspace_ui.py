@@ -267,11 +267,15 @@ class QueryWorker(QRunnable):
 
     def run(self):
         try:
-            result = self.fn()
+            result, error = self.fn(), ""
         except Exception:
-            self.signals.done.emit(self.generation, None, "Provider unavailable")
-        else:
-            self.signals.done.emit(self.generation, result, "")
+            result, error = None, "Provider unavailable"
+        try:
+            self.signals.done.emit(self.generation, result, error)
+        except RuntimeError:
+            # Qt may retire the originating window while a bounded read finishes.
+            # Nothing should be delivered to the deleted session.
+            return
 
 
 class LatestQuery(QObject):

@@ -10,7 +10,7 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 [Getting started](#getting-started) · [Current features](#current-features) · [Market data and research](#market-data-and-research) · [Live trading roadmap](#live-trading-roadmap) · [Security](SECURITY.md) · [CI](https://github.com/nguemechieu/stellarbot/actions)
 
-> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live bot orders, create wallets, or hold private signing keys. Explicit manual trustline, Classic liquidity-pool and Classic DEX limit-offer operations can prepare unsigned XDR for an external wallet. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
+> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live bot orders or create wallets. Public login remains read-only; optional local signing retains a matching keypair in process memory for at most 15 minutes and never persists it. Explicit manual trustline, Classic liquidity-pool and Classic DEX limit-offer operations can prepare unsigned XDR for an external wallet or the explicitly authorized local signing session. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
 
 ## Modern desktop workspace
 
@@ -22,10 +22,10 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 
 | Capability | Status |
 | --- | --- |
-| Original Login, Home, Dashboard and 16 workspace tabs | Modernized in place; grouped navigation, public account session, Testnet default |
+| Original Login, Home, Dashboard and 16 workspace tabs | Modernized in place; grouped navigation, public account session or opt-in 15-minute local signer, Testnet default |
 | Stellar Testnet and Mainnet account monitoring | Available through the original workspace or optional monitor |
 | Asset balances and trustline inspection | Available; exact issuer and liquidity-pool identity, not just token symbol |
-| Trustlines and liquidity pools | Discover pools, create/deposit, withdraw, inspect ownership, and remove unused trustlines; external-wallet XDR review, explicit signed submission and ledger reconciliation; [guide](docs/WALLET_OPERATIONS.md) |
+| Trustlines and liquidity pools | Discover pools, create/deposit, withdraw, inspect ownership, and remove unused trustlines; local-session or external-wallet XDR review, explicit signed submission and ledger reconciliation; [guide](docs/WALLET_OPERATIONS.md) |
 | Liquidity portfolio analytics | Read-only deposit/withdrawal history, reconciled share basis, pool-rate P&L estimates and JSON evidence; [guide](docs/LIQUIDITY_ANALYTICS.md) |
 | Historical market data | Available through the read-only Horizon importer |
 | Strategy backtesting | Available; deterministic MACD/RSI funded-spot simulation |
@@ -36,7 +36,7 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Market alerts and selected-market streaming | Exact midpoint/spread crossings, bounded Horizon SSE when verified and explicit polling fallback; [guide](docs/MARKET_ALERTS_STREAMING.md) |
 | Portfolio exposure and risk | Exact-asset marks, LP underlying estimates, concentration, pricing coverage and illustrative stress, without treating unavailable balances as zero; [guide](docs/PORTFOLIO_RISK.md) |
 | Financial news | Existing provider-sourced headline workspace, with source links and explicit unavailable state |
-| Manual DEX limit offers | Prepare buy/sell, amend and cancel unsigned XDR; external signing, explicit submission and transaction reconciliation. [Guide](docs/DEX_ORDERS.md) |
+| Manual DEX limit offers | Prepare buy/sell, amend and cancel unsigned XDR; local-session or external signing, explicit submission and transaction reconciliation. [Guide](docs/DEX_ORDERS.md) |
 | Execution monitoring | Account/network-scoped pending ledger evidence, bounded read-only monitoring and persistent terminal history; [guide](docs/EXECUTION_MONITOR.md) |
 | Market execution and automated live strategies | Development roadmap; not yet enabled |
 

@@ -14,7 +14,7 @@ The displayed pair uses token symbols; the order review displays the full issuer
   Amendment uses the remaining selling amount and buying units per selling unit;
   the old offer's liabilities are not credited during preflight, so some otherwise
   valid replacements may be refused. Cancellation removes only any surviving remainder.
-- Review unsigned XDR, sign externally, and explicitly submit or submit with the wallet.
+- Review unsigned XDR, confirm using the opt-in time-limited local signing session, or sign and submit externally.
   The existing shared pending-hash journal and exact-envelope validation are used.
   Mainnet application submission requires the existing explicit opt-in.
 - Transaction confirmation means an operation was included successfully, not that the

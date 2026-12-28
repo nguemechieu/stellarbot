@@ -1,0 +1,96 @@
+"""Explicit, short-lived local signing authority, isolated from SmartBot and storage."""
+from os import environ
+from time import monotonic, time
+from threading import RLock
+
+import requests
+from stellar_sdk import Keypair, TransactionEnvelope
+
+from stellarbot_app.wallet_operations import (
+    PASSPHRASES, WalletOperationError, _context, validate_signed,
+)
+
+SESSION_SECONDS = 15 * 60
+_ALLOWED = {
+    "buy": (("ManageBuyOffer",),),
+    "sell": (("ManageSellOffer",),),
+    "amend": (("ManageSellOffer",),),
+    "cancel": (("ManageSellOffer",),),
+    "trust": (("ChangeTrust",),),
+    "remove": (("ChangeTrust",),),
+    "remove_pool": (("ChangeTrust",),),
+    "pool": (("LiquidityPoolDeposit",), ("ChangeTrust", "LiquidityPoolDeposit")),
+    "withdraw": (("LiquidityPoolWithdraw",),),
+}
+
+
+class SessionSigner:
+    """Keeps a keypair only in process RAM; no claim of secure memory erasure."""
+
+    def __init__(self, keypair, network, account, *, clock=monotonic):
+        if network not in PASSPHRASES or keypair.public_key != account or not keypair.can_sign():
+            raise WalletOperationError("Signing credential does not match the selected account.")
+        self.network, self.account = network, account
+        self._keypair = keypair
+        self._clock = clock
+        self._deadline = clock() + SESSION_SECONDS
+        self._lock = RLock()
+
+    def revoke(self):
+        with self._lock:
+            self._keypair = None
+
+    def remaining(self):
+        with self._lock:
+            if self._keypair is None:
+                return 0
+            remaining = max(0, int(self._deadline - self._clock()))
+            if not remaining:
+                self._keypair = None
+            return remaining
+
+    def permits(self, network, account):
+        return (network, account) == (self.network,self.account) and self.remaining() > 0
+
+    def sign_reviewed(self, prepared, kind):
+        """Only the exact reviewed, bounded Classic operations may be signed."""
+        with self._lock:
+            if not self.permits(prepared.network,prepared.account):
+                raise WalletOperationError("Local signing session expired or changed. Sign in again.")
+            if prepared.network == "mainnet" and environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") != "1":
+                raise WalletOperationError("Mainnet submission requires explicit application opt-in.")
+            try:
+                envelope = TransactionEnvelope.from_xdr(prepared.xdr, PASSPHRASES[prepared.network])
+                tx=envelope.transaction
+                bounds=tx.preconditions.time_bounds
+                if (envelope.hash_hex()!=prepared.tx_hash or envelope.signatures
+                        or tx.source.account_id!=self.account
+                        or bounds is None or bounds.max_time!=prepared.expires
+                        or not int(time()) < prepared.expires <= int(time())+600
+                        or tuple(type(op).__name__ for op in tx.operations) not in _ALLOWED.get(kind,())
+                        or any(op.source is not None for op in tx.operations)):
+                    raise ValueError
+                envelope.sign(self._keypair)
+                return validate_signed(prepared,envelope.to_xdr())
+            except Exception:
+                raise WalletOperationError("The reviewed transaction cannot be signed safely.") from None
+
+
+def verify_local_submission(prepared, *, getter=None):
+    """Recheck current sequence and single-key authority with fresh network evidence."""
+    row, _, _ = _context(prepared.network,prepared.account,getter or requests.get)
+    try:
+        envelope=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
+        if int(row["sequence"])+1 != envelope.transaction.sequence:
+            raise WalletOperationError("Account sequence changed. Reconcile this instruction before preparing another.")
+        threshold=row["thresholds"]["med_threshold"]
+        # All currently allowed Classic operations use the medium threshold.
+        signers=[s for s in row["signers"] if s.get("key")==prepared.account and s.get("type")=="ed25519_public_key"]
+        if (type(threshold) is not int or not 0<=threshold<=255 or len(signers)!=1
+                or type(signers[0].get("weight")) is not int
+                or not max(1,threshold)<=signers[0]["weight"]<=255):
+            raise WalletOperationError("The account requires additional or different signing authority. Use your external wallet.")
+    except WalletOperationError:
+        raise
+    except (KeyError,TypeError,ValueError,AttributeError):
+        raise WalletOperationError("Current signing authority could not be verified.") from None
