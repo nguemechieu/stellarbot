@@ -1,3 +1,4 @@
+import requests
 from datetime import datetime, timezone
 import json
 from decimal import Decimal
@@ -227,3 +228,89 @@ def test_pool_discovery_table_preserves_exact_id_and_safe_selection(monkeypatch)
     assert not dialog.deposit.isEnabled()
     dialog.close()
     app.processEvents()
+
+
+def test_mandatory_get_retries_transport_failure_only(monkeypatch):
+    import requests
+    from stellarbot_app.wallet_operations import _get
+    calls=[]
+    def once(url,**kw):
+        calls.append(kw["timeout"])
+        if len(calls)==1:
+            raise requests.ReadTimeout()
+        return Response({"ready":True})
+    assert _get("testnet","/accounts/example",once)=={"ready":True}
+    assert len(calls)==2 and sum(calls[0])<=12 and sum(calls[1])<=25
+
+
+@pytest.mark.parametrize("exc", [requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError])
+def test_mandatory_get_deadline_and_attempt_cap(monkeypatch,exc):
+    from stellarbot_app import wallet_operations as ops
+    calls=[]
+    now=[100.]
+    monkeypatch.setattr(ops,"monotonic",lambda:now[0])
+    def failure(*a,**kw):
+        calls.append(kw["timeout"])
+        now[0]+=sum(kw["timeout"])
+        raise exc()
+    with pytest.raises(WalletOperationError,match="unavailable"):
+        ops._get("testnet","/accounts/example",failure)
+    assert len(calls)==2 and now[0]<=125
+    assert sum(sum(t) for t in calls)<=25
+
+
+def test_get_does_not_retry_tls_rate_limit_or_malformed(monkeypatch):
+    from stellarbot_app.wallet_operations import _get
+    calls=[]
+    for result in (requests.exceptions.SSLError(),Response({},429),Response(["not a dict"])):
+        calls.clear()
+        def read(*a,**kw):
+            calls.append(1)
+            if isinstance(result,Exception):
+                raise result
+            return result
+        with pytest.raises(WalletOperationError):
+            _get("testnet","/accounts/example",read)
+        assert calls==[1]
+
+
+def test_post_and_exact_hash_lookup_never_retry():
+    from stellarbot_app.wallet_operations import _response
+    calls=[]
+    def failure(*a,**kw):
+        calls.append(1)
+        raise requests.exceptions.ReadTimeout()
+    for method in ("POST","GET"):
+        calls.clear()
+        with pytest.raises(WalletOperationError):
+            _response(method,"testnet","/transactions/example",getter=failure,poster=failure,
+                      retry_observation=method=="POST")
+        assert calls==[1]
+
+
+def test_observation_does_not_restart_deadline(monkeypatch):
+    from stellarbot_app import wallet_operations as ops
+    now=[100.]
+    monkeypatch.setattr(ops,"monotonic",lambda:now[0])
+    calls=[]
+    def late(*a,**kw):
+        calls.append(1)
+        now[0]=126.
+        raise requests.exceptions.ReadTimeout()
+    with pytest.raises(WalletOperationError):
+        ops._get("testnet","/accounts/example",late)
+    assert calls==[1]
+
+
+def test_late_success_cannot_pass_observation_deadline(monkeypatch):
+    from stellarbot_app import wallet_operations as ops
+    now=[100.]
+    monkeypatch.setattr(ops,"monotonic",lambda:now[0])
+    calls=[]
+    def late(*a,**kw):
+        calls.append(1)
+        now[0]=126.
+        return Response({"ready":True})
+    with pytest.raises(WalletOperationError,match="deadline"):
+        ops._get("testnet","/accounts/example",late)
+    assert calls==[1]

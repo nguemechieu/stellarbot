@@ -89,6 +89,52 @@ def test_expired_requires_retained_ledger_evidence():
     assert observe_execution(*KEY,DIGEST,expires,getter=get,now=NOW).state=="UNCONFIRMED"
 
 
+@pytest.mark.parametrize("late_status", [200, 429, 500])
+def test_expiry_rechecks_hash_after_latest_ledger_and_preserves_journal(late_status,tmp_path):
+    expires=NOW-30
+    get,calls=provider(status=404,bounds=(expires-TIMEOUT-5,expires+5))
+    lookups=0
+    def racing_get(url,**kw):
+        nonlocal lookups
+        original=get(url,**kw)
+        if "/transactions/" in url:
+            lookups+=1
+            if lookups>=3:
+                # Horizon catches up after the earliest observations. The
+                # eligible transaction can now appear, or lookup can fail.
+                return Response(tx(created_at=datetime.fromtimestamp(expires-1,timezone.utc).isoformat()),
+                                late_status)
+        return original
+    path=str(tmp_path/"racing.ini")
+    journal=PendingOperationJournal(QSettings(path,QSettings.IniFormat))
+    journal[KEY]=(DIGEST,expires)
+    journal.mark_intent(KEY,"SUBMISSION_REQUESTED","buy")
+    result=observe_execution(*KEY,DIGEST,expires,getter=racing_get,now=NOW)
+    assert result.state=="UNCONFIRMED" and not result.terminal
+    assert lookups==3 and calls[-2].endswith("/ledgers") and calls[-1].endswith(DIGEST)
+    journal.record_observation(KEY,result)
+    reopened=PendingOperationJournal(QSettings(path,QSettings.IniFormat))
+    assert reopened[KEY]==(DIGEST,expires)
+    with pytest.raises(WalletOperationError):
+        reopened[KEY]=("b"*64,EXP)
+    if late_status==200:
+        confirmed=observe_execution(*KEY,DIGEST,expires,getter=racing_get,now=NOW)
+        assert confirmed.state=="CONFIRMED"
+        reopened.record_observation(KEY,confirmed)
+        assert KEY not in reopened
+
+
+def test_expiry_rejects_timezone_naive_ledger_evidence():
+    expires=NOW-30
+    get,_=provider(status=404,bounds=(expires-TIMEOUT-5,expires+5))
+    def naive_get(url,**kw):
+        response=get(url,**kw)
+        if url.endswith("/ledgers"):
+            response.data["_embedded"]["records"][0]["closed_at"]=response.data["_embedded"]["records"][0]["closed_at"].split("+")[0]
+        return response
+    assert observe_execution(*KEY,DIGEST,expires,getter=naive_get,now=NOW).state=="UNCONFIRMED"
+
+
 def test_journal_terminal_persisted_before_clear_and_no_replay(tmp_path):
     path=str(tmp_path/"ops.ini")
     journal=PendingOperationJournal(QSettings(path,QSettings.IniFormat))
