@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.modules.frames.workspace_ui import LatestQuery
+from stellarbot_app.dex_orders import prepare_limit, prepare_amend, prepare_cancel
 from stellarbot_app.wallet_operations import (
     WalletOperationError, prepare_pool, prepare_trustline, prepare_withdraw,
     prepare_remove_trustline, prepare_remove_pool_trustline, reconcile, submit_signed, validate_signed,
@@ -59,9 +60,10 @@ class PendingOperationJournal:
 
 
 class WalletOperationDialog(QDialog):
-    def __init__(self, parent, controller, kind, *, code="", issuer="", pool_id="", first="XLM", second=""):
+    def __init__(self, parent, controller, kind, *, code="", issuer="", pool_id="", first="XLM", second="", selected_offer=None, quantity="", limit_price=""):
         super().__init__(parent)
         self.controller, self.kind = controller, kind
+        self.selected_offer=selected_offer
         self.network, self.account = controller.network, controller.account_id
         self.bot = controller.bot
         self.key = (self.network,self.account)
@@ -74,18 +76,27 @@ class WalletOperationDialog(QDialog):
         self.query.ready.connect(self._complete)
         self.setWindowTitle({"trust":"Add trustline","pool":"Create / add liquidity",
                              "withdraw":"Withdraw liquidity","remove":"Remove unused trustline",
-                             "remove_pool":"Remove empty pool-share trustline"}[kind])
+                             "remove_pool":"Remove empty pool-share trustline",
+                             "buy":"Limit buy", "sell":"Limit sell", "amend":"Amend offer", "cancel":"Cancel offer"}[kind])
         self.resize(820,720)
         layout=QVBoxLayout(self)
         heading=QLabel(f"{self.network.upper()} · {self.account}")
         heading.setWordWrap(True)
         heading.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(heading)
-        notice=QLabel("Prepare, inspect, and sign using your own trusted Stellar wallet. Never paste a secret seed here. Creating a pool or depositing liquidity commits assets and requires reserves.")
+        notice=QLabel("Prepare, inspect, and sign using your own trusted Stellar wallet. Never paste a secret seed here. Actions may commit balances, create reserves, or modify outstanding offers.")
         notice.setWordWrap(True)
         layout.addWidget(notice)
         self.fields={}
         form=QFormLayout()
+        if kind in ("amend","cancel") and selected_offer is None:
+            raise WalletOperationError("Select an exact current offer first.")
+        if kind in ("amend","cancel"):
+            offer=selected_offer
+            exact=QLabel(f"Offer #{offer.offer_id} · {offer.selling} → {offer.buying}\nObserved remaining: {offer.amount} · price {offer.n}/{offer.d}")
+            exact.setTextFormat(Qt.TextFormat.PlainText)
+            exact.setWordWrap(True)
+            layout.addWidget(exact)
         entries={
             "trust": (("code","Asset code",code),("issuer","Exact public issuer",issuer),("limit","Trustline limit","1000")),
             "pool": (("first","Asset 1 (XLM or CODE:ISSUER)",first),("second","Asset 2 (CODE:ISSUER)",second),
@@ -96,11 +107,17 @@ class WalletOperationDialog(QDialog):
                          ("minimum_b",f"Minimum B ({second.split(':')[0] or 'B'}) to receive","")),
             "remove": (("code","Asset code",code),("issuer","Exact public issuer",issuer)),
             "remove_pool": (("pool_id","Exact pool ID",pool_id),),
+            "buy": (("first","Base asset (exact)",first),("second","Quote asset (exact)",second),("quantity","Base quantity",quantity),("price","Maximum quote per base",limit_price)),
+            "sell": (("first","Base asset (exact)",first),("second","Quote asset (exact)",second),("quantity","Base quantity",quantity),("price","Minimum quote per base",limit_price)),
+            "amend": (("quantity","New remaining selling quantity",""),("price","Buying units per selling unit","")),
+            "cancel": (),
         }[kind]
         for key,name,value in entries:
             self.fields[key]=QLineEdit(value)
             if key in ("minimum_a","minimum_b"):
                 self.fields[key].setToolTip(first if key=="minimum_a" else second)
+            if kind in ("buy","sell") and key in ("first","second"):
+                self.fields[key].setReadOnly(True)
             form.addRow(name,self.fields[key])
         layout.addLayout(form)
         self.prepare=QPushButton("Prepare unsigned transaction")
@@ -190,8 +207,16 @@ class WalletOperationDialog(QDialog):
             "withdraw": (prepare_withdraw,("pool_id","shares","minimum_a","minimum_b")),
             "remove": (prepare_remove_trustline,("code","issuer")),
             "remove_pool": (prepare_remove_pool_trustline,("pool_id",)),
+            "buy": (prepare_limit,("first","second","quantity","price")),
+            "sell": (prepare_limit,("first","second","quantity","price")),
+            "amend": (prepare_amend,("quantity","price")),
+            "cancel": (prepare_cancel,()),
         }[self.kind]
         args=tuple(values[key] for key in keys)
+        if self.kind in ("buy","sell"):
+            args=(self.kind,*args)
+        elif self.kind in ("amend","cancel"):
+            args=(self.selected_offer,*args)
         network,account=self.network,self.account
         self.action="prepare"
         self._lock_inputs()
@@ -229,7 +254,7 @@ class WalletOperationDialog(QDialog):
             self.status.setText(str(exc))
             return
         if QMessageBox.question(self,"Confirm network submission",
-            f"Submit the signed transaction on {self.network.upper()}?\n{self.prepared.tx_hash}\nThis may change reserves and balances.",
+            f"Submit the signed transaction on {self.network.upper()}?\n{self.prepared.tx_hash}\nThis may change reserves, balances and open offers.",
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
             self.status.setText("Cancelled. No submission made.")
@@ -298,6 +323,8 @@ class WalletOperationDialog(QDialog):
             self.status.setText(value.replace("_"," ")+" · refresh account data or close.")
             if value=="CONFIRMED":
                 self.controller.bot.refresh_public_records()
+                if self.kind in ("buy","sell","amend","cancel"):
+                    self.status.setText("CONFIRMED ON LEDGER · not a fill confirmation. Refresh Active Offers and Trade History.")
         else:
             self.status.setText((message or "UNCONFIRMED")+" · do not submit another transaction; check the hash again.")
 
