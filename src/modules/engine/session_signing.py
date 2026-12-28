@@ -75,6 +75,19 @@ class SessionSigner:
             except Exception:
                 raise WalletOperationError("The reviewed transaction cannot be signed safely.") from None
 
+    def sign_bot(self, prepared, intent):
+        from src.modules.engine.bot_execution import verify_conversion
+        with self._lock:
+            if not self.permits(prepared.network,prepared.account):
+                raise WalletOperationError("Bot local signing authority expired.")
+            verify_conversion(prepared,intent)
+            try:
+                envelope=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
+                envelope.sign(self._keypair)
+                return validate_signed(prepared,envelope.to_xdr())
+            except Exception:
+                raise WalletOperationError("Bot transaction could not be signed.") from None
+
 
 def verify_local_submission(prepared, *, getter=None):
     """Recheck current sequence and single-key authority with fresh network evidence."""

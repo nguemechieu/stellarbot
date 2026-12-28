@@ -10,7 +10,7 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 [Getting started](#getting-started) · [Current features](#current-features) · [Market data and research](#market-data-and-research) · [Live trading roadmap](#live-trading-roadmap) · [Security](SECURITY.md) · [CI](https://github.com/nguemechieu/stellarbot/actions)
 
-> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live bot orders or create wallets. Public login remains read-only; optional local signing retains a matching keypair in process memory for at most 15 minutes and never persists it. Explicit manual trustline, Classic liquidity-pool and Classic DEX limit-offer operations can prepare unsigned XDR for an external wallet or the explicitly authorized local signing session. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
+> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not create wallets. An optional bounded autonomous Classic conversion workflow is available for explicit Testnet testing; Mainnet bot execution requires two separate opt-ins and independent verification. Public login remains read-only; optional local signing retains a matching keypair in process memory for at most 15 minutes and never persists it. Explicit manual trustline, Classic liquidity-pool and Classic DEX limit-offer operations can prepare unsigned XDR for an external wallet or the explicitly authorized local signing session. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
 
 ## Modern desktop workspace
 
@@ -38,7 +38,7 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Financial news | Existing provider-sourced headline workspace, with source links and explicit unavailable state |
 | Manual DEX limit offers | Prepare buy/sell, amend and cancel unsigned XDR; local-session or external signing, explicit submission and transaction reconciliation. [Guide](docs/DEX_ORDERS.md) |
 | Execution monitoring | Account/network-scoped pending ledger evidence, bounded read-only monitoring and persistent terminal history; [guide](docs/EXECUTION_MONITOR.md) |
-| Market execution and automated live strategies | Development roadmap; not yet enabled |
+| Automated Classic spot conversions | Opt-in, one issuer-qualified market, session-bounded MACD/RSI, direct strict-send/receive conversion, no per-order prompts or resting orders; Testnet acceptance pending and Mainnet separately gated |
 
 ### Verified evidence
 
@@ -186,3 +186,5 @@ Report ordinary bugs through [GitHub Issues](https://github.com/nguemechieu/stel
 
 
 
+
+See [Autonomous bot execution](docs/BOT_EXECUTION.md) for authorization, risk limits, and acceptance criteria.

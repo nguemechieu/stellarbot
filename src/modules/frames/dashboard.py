@@ -72,6 +72,8 @@ class Dashboard(QFrame):
         self.btn_start.clicked.connect(self.start_bot)
         actions.addWidget(self.btn_start)
         actions.addWidget(self.btn_stop)
+        self.btn_automate=secondary("Authorize trading bot…",controller.configure_automated_bot)
+        bot_layout.addWidget(self.btn_automate)
         bot_layout.addLayout(actions)
         cards.addWidget(bot_card,2)
         layout.addLayout(cards)
@@ -116,12 +118,13 @@ class Dashboard(QFrame):
         self.lbl_time.setText(obs.description)
         msg=self.controller.server_msg.copy()
         self.lbl_status.setText(msg.get("status","STOPPED"))
-        self.lbl_info.setText(f"{self.controller.network.upper()} · research only")
+        self.lbl_info.setText(f"{self.controller.network.upper()} · "+("authorized trading" if self.bot.automation else "research only"))
         self.lbl_message.setText(msg.get("message",""))
         self.lbl_error.setText(msg.get("error",""))
         running=self.bot.running
         self.btn_start.setEnabled(not running)
         self.btn_stop.setEnabled(running)
+        self.btn_automate.setEnabled(not running and not self.controller.offline and bool(self.controller.signing_remaining()))
         report=getattr(getattr(self.controller,"research_window",None),"report",None)
         if report is not self._last_report:
             self._last_report=report

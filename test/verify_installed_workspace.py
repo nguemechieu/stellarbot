@@ -43,6 +43,7 @@ window = StellarBot(fetch=snapshot,
 try:
     login = window.current_frame
     assert isinstance(login, Login)
+    assert not login.signing_opt_in.isChecked()
     login.account_id_entry.setText(Keypair.from_raw_ed25519_public_key(bytes([1]) * 32).public_key)
     login.login_button.click()
     deadline = time.monotonic() + 5
@@ -66,7 +67,14 @@ try:
     assert desk.ticket.pair==desk.depth.pair_selector.currentData()==desk.recent.pair
     assert not desk.ticket.review.isEnabled()
     assert not desk.grab().isNull()
-    print("Installed wheel: integrated Stellar DEX terminal opens offline.")
+    assert desk.wallet_balances is not None
+    from src.modules.frames.bot_mandate_dialog import BotMandateDialog
+    from src.modules.engine.bot_execution import BotExecutor
+    mandate=BotMandateDialog(window)
+    assert not window.signing_remaining() and window.bot.automation is None
+    assert mandate.market.count()>0
+    mandate.reject()
+    print("Installed wheel: integrated Stellar DEX terminal and bot mandate open offline.")
     # Each newly added institutional tool must import and construct from the
     # installed wheel, with the offline fixture blocking all live operations.
     from PySide6.QtCore import QSettings
