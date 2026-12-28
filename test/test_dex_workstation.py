@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import json
+import pytest
 from PySide6.QtCore import QSettings
 from decimal import Decimal
 from types import SimpleNamespace
@@ -11,6 +12,21 @@ from stellarbot_app.market_labels import pair_key
 from stellarbot_app.market_watchlist import pair_text
 from src.modules.frames.dex_terminal_panels import RecentTrades
 from test_modern_workspace import modern, open_page, pump, I, B
+
+
+@pytest.fixture(autouse=True)
+def offline_book_fallback(monkeypatch):
+    """The synthetic SDK fixture must never fall through to real Horizon."""
+    from src.modules.frames import orderbook_frame
+    from stellarbot_app.market_watchlist import read_depth_with_fallback
+    from stellarbot_app.wallet_operations import WalletOperationError
+
+    def no_network(*args,**kwargs):
+        raise WalletOperationError("Synthetic direct provider unavailable")
+
+    monkeypatch.setattr(orderbook_frame,"read_depth_with_fallback",
+        lambda network,pair,sdk_read:read_depth_with_fallback(
+            network,pair,sdk_read,getter=no_network))
 
 
 def test_terminal_layout_and_exact_pair_placement(modern, monkeypatch, tmp_path):
@@ -324,9 +340,18 @@ def test_orderbook_rejects_conflicting_or_excessive_price_evidence():
 
 def test_desk_market_flow_bot_status_and_panel_keyboard(modern,monkeypatch):
     from PySide6.QtCore import Qt
+    from fractions import Fraction
+    from src.modules.frames.dex_appearance import dex_color
     from stellarbot_app.workspace_preferences import WorkspacePreferences
     app,window=modern
+    window.apply_appearance("light")
     view=open_page(app,window,"DexCharting")
+    assert "background:#FFFFFF" in view.styleSheet()
+    assert "background:#147961; color:#FFFFFF" in view.ticket.styleSheet()
+    assert "background:#F7FAFD" in view.depth.bids_table.styleSheet()
+    view.depth._populate_table(view.depth.bids_table,[(Fraction("1.2"),Decimal("3"))],is_bid=True)
+    assert view.depth.bids_table.item(0,0).textAlignment() & Qt.AlignmentFlag.AlignRight
+    assert view.depth.bids_table.item(0,0).foreground().color().name().upper()==dex_color(window,"#69E8D1")
     window.resize(1440,900)
     window.show()
     app.processEvents()
@@ -360,3 +385,47 @@ def test_desk_market_flow_bot_status_and_panel_keyboard(modern,monkeypatch):
     restored._preset("activity")
     restored._panel_actions["activity"].trigger()
     assert not restored.scroll.isHidden()
+
+
+def test_floating_non_execution_panels_preserve_scope_redock_and_geometry(modern):
+    from PySide6.QtCore import QRect
+    from stellarbot_app.workspace_preferences import WorkspacePreferences
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.resize(1600,1000)
+    window.show()
+    app.processEvents()
+    original=view.ticket
+    prefs=WorkspacePreferences.from_controller(window)
+    assert prefs.set("float_markets_geometry",[-30000,-30000,500,600])
+    view._toggle_floating("markets")
+    dialog,widget,_,_,_=view._floating["markets"]
+    assert widget is view.markets and widget.window() is dialog
+    assert dialog.screen().availableGeometry().contains(dialog.geometry())
+    assert view.ticket is original and not view.ticket.review.isEnabled()
+    view._toggle_floating("depth")
+    assert view.market_flow.window() is view._floating["depth"][0]
+    assert view.recent.parentWidget() is not None and view.depth.parentWidget() is not None
+    assert view.splitter.count()==4
+    dialog.close()
+    app.processEvents()
+    assert "markets" not in view._floating
+    assert view.splitter.indexOf(view.markets)==0
+    assert prefs.get("float_markets_geometry")
+    view._preset("desk")
+    assert not view._floating
+    assert view.splitter.indexOf(view.market_flow)==2
+    view._toggle_floating("markets")
+    view._toggle_floating("depth")
+    depth_dialog=view._floating["depth"][0]
+    window.show_frame("Preferences")
+    app.processEvents()
+    from shiboken6 import isValid
+    assert not isValid(depth_dialog) or not depth_dialog.isVisible()
+    # Reopening creates/restores a single desk, with safe docked defaults.
+    window.show_frame("Home")
+    restored=window.current_frame.tab_widget.currentWidget().layout().itemAt(0).widget()
+    assert not restored._floating
+    assert restored.splitter.indexOf(restored.markets)==0
+    assert restored.splitter.indexOf(restored.market_flow)==2
+    assert restored.ticket is not original and not restored.ticket.review.isEnabled()

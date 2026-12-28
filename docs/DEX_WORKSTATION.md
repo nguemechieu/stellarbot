@@ -74,3 +74,13 @@ none places an order. Numeric depth/tape columns use right alignment without
 changing exact values. Bot activity surfaces the current scoped status and
 the existing Stop bot and execution monitor workflows; it does not infer
 fills or settled orders from bot signals.
+
+**Float Watchlist** and **Float Market flow** in the Panels menu move the
+existing view into its own desktop window; they can be moved to another
+monitor and resized independently. Close the window or choose **Dock panel**
+to return it to the original splitter. The position/size is remembered for
+that account and network and clamped to a connected monitor on the next
+detach. Switching workspace/logout or selecting a layout preset redocks and
+closes floating windows. The order ticket stays in the main desk; no duplicate
+ticket, signer or data feed is created. Floating windows reopen only on
+explicit request, so a new login never unexpectedly opens a detached pane.

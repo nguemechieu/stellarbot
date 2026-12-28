@@ -17,6 +17,7 @@ from stellarbot_app.dex_orders import order_price
 from stellarbot_app.dex_market import read_order_quote, market_intent, OrderQuote, DEFAULT_SLIPPAGE_BPS
 from stellarbot_app.workspace_preferences import WorkspacePreferences
 from src.modules.frames.market_intelligence_dialog import table, fill, utc
+from src.modules.frames.dex_appearance import dex_style
 from src.modules.frames.manual_trade_runner import ManualTradeRunner
 from src.modules.frames.workspace_ui import (
     LatestQuery, asset_identity, label, secondary, status_message,
@@ -257,7 +258,7 @@ class OrderTicket(QFrame):
         self.setMaximumWidth(350)
         layout = panel(self, "Order ticket")
         # Standalone OrderBook and candle tickets must share the integrated desk styling.
-        self.setStyleSheet(ORDER_TICKET_STYLE)
+        self.setStyleSheet(dex_style(controller,ORDER_TICKET_STYLE))
         # Propagate explicit form minimums through the nested splitters.
         layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.market = label("Select market", "workspaceChip")

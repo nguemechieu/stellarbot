@@ -28,6 +28,12 @@ def _numbers(v,count,low,high):
     return (isinstance(v,list) and len(v)==count and all(type(i) is int and low<=i<=high for i in v))
 
 
+def _float_geometry(v):
+    return (isinstance(v,list) and len(v)==4 and all(type(i) is int for i in v)
+            and all(-32768<=i<=32768 for i in v[:2])
+            and all(200<=i<=8192 for i in v[2:]))
+
+
 def _pair(v):
     if not isinstance(v,list) or len(v)!=2 or any(not isinstance(x,str) or len(x)>80 for x in v):
         return False
@@ -93,6 +99,8 @@ SCOPED={
     "dock":lambda v:_numbers(v,2,0,8192) and any(v),
     "activity":_enum(ACTIVITY),
     "market_flow_tab":_enum((0,1)),
+    "float_markets_geometry":lambda v:_float_geometry(v),
+    "float_depth_geometry":lambda v:_float_geometry(v),
     "watchlist_mode":_enum((0,1)),
     "order_side":_enum(("buy","sell")),
     "order_type":_enum(("market","limit")),
