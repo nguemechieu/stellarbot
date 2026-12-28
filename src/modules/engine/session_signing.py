@@ -7,7 +7,7 @@ import requests
 from stellar_sdk import Keypair, TransactionEnvelope
 
 from stellarbot_app.wallet_operations import (
-    PASSPHRASES, WalletOperationError, _context, validate_signed,
+    PASSPHRASES, WalletOperationError, _context, validate_signed, _submit_verified_signed,
 )
 
 SESSION_SECONDS = 15 * 60
@@ -27,11 +27,12 @@ _ALLOWED = {
 class SessionSigner:
     """Keeps a keypair only in process RAM; no claim of secure memory erasure."""
 
-    def __init__(self, keypair, network, account, *, clock=monotonic):
+    def __init__(self, keypair, network, account, *, clock=monotonic, mainnet_manual=False):
         if network not in PASSPHRASES or keypair.public_key != account or not keypair.can_sign():
             raise WalletOperationError("Signing credential does not match the selected account.")
         self.network, self.account = network, account
         self._keypair = keypair
+        self._mainnet_manual = network == "mainnet" and mainnet_manual is True
         self._clock = clock
         self._deadline = clock() + SESSION_SECONDS
         self._lock = RLock()
@@ -52,13 +53,36 @@ class SessionSigner:
     def permits(self, network, account):
         return (network, account) == (self.network,self.account) and self.remaining() > 0
 
+    def permits_manual_order(self, network, account):
+        """Session-only consent applies to exact manual trades, never bots or other operations."""
+        return self.permits(network,account) and (
+            network != "mainnet" or self._mainnet_manual
+            or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") == "1")
+
+    def _require_manual(self, prepared):
+        if not self.permits(prepared.network,prepared.account):
+            raise WalletOperationError("Local signing session expired or changed. Sign in again.")
+        if not self.permits_manual_order(prepared.network,prepared.account):
+            raise WalletOperationError("Mainnet manual order placement requires explicit session opt-in.")
+
+    def sign_limit(self, prepared, terms):
+        from stellarbot_app.dex_orders import verify_limit_intent
+        with self._lock:
+            self._require_manual(prepared)
+            verify_limit_intent(prepared,*terms)
+            return self._sign_reviewed(prepared,terms[0])
+
     def sign_reviewed(self, prepared, kind):
-        """Only the exact reviewed, bounded Classic operations may be signed."""
+        """Other wallet operations keep their independent application-wide gate."""
         with self._lock:
             if not self.permits(prepared.network,prepared.account):
                 raise WalletOperationError("Local signing session expired or changed. Sign in again.")
             if prepared.network == "mainnet" and environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") != "1":
                 raise WalletOperationError("Mainnet submission requires explicit application opt-in.")
+            return self._sign_reviewed(prepared,kind)
+
+    def _sign_reviewed(self, prepared, kind):
+        with self._lock:
             try:
                 envelope = TransactionEnvelope.from_xdr(prepared.xdr, PASSPHRASES[prepared.network])
                 tx=envelope.transaction
@@ -79,10 +103,7 @@ class SessionSigner:
         """Only an explicit, freshly reviewed manual market intent may sign."""
         from stellarbot_app.dex_market import verify_market_intent
         with self._lock:
-            if not self.permits(prepared.network,prepared.account):
-                raise WalletOperationError("Local signing session expired or changed. Sign in again.")
-            if prepared.network=="mainnet" and environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")!="1":
-                raise WalletOperationError("Mainnet submission requires explicit application opt-in.")
+            self._require_manual(prepared)
             verify_market_intent(prepared,intent)
             try:
                 envelope=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
@@ -90,6 +111,42 @@ class SessionSigner:
                 return validate_signed(prepared,envelope.to_xdr())
             except Exception:
                 raise WalletOperationError("Market order could not be signed safely.") from None
+
+    def submit_manual_order(self,prepared,signed,*,terms=None,intent=None,current, getter=None,poster=None):
+        """Submit only an exact user-clicked Classic order with active session consent.
+
+        The caller reserves the journal before calling this entry point. Recheck
+        provider sequence and signing authority, then the session immediately before
+        the one and only POST. Generic wallet and automated bot gates are unchanged.
+        """
+        from stellarbot_app.dex_orders import verify_limit_intent
+        from stellarbot_app.dex_market import verify_market_intent
+        if (terms is None)==(intent is None):
+            raise WalletOperationError("Exactly one reviewed manual order is required.")
+        def validate_intent():
+            if intent is not None:
+                verify_market_intent(prepared,intent)
+            else:
+                verify_limit_intent(prepared,*terms)
+        def active():
+            self._require_manual(prepared)
+            if not current():
+                raise WalletOperationError("Signing session or account changed. No submission made.")
+        active()
+        validate_intent()
+        try:
+            envelope=TransactionEnvelope.from_xdr(validate_signed(prepared,signed),PASSPHRASES[prepared.network])
+            if len(envelope.signatures)!=1:
+                raise ValueError
+            Keypair.from_public_key(prepared.account).verify(envelope.hash(),envelope.signatures[0].signature)
+        except Exception:
+            raise WalletOperationError("The signed order does not match the active account.") from None
+        verify_local_submission(prepared,getter=getter)
+        active()
+        def before_post():
+            validate_intent()
+            active()
+        return _submit_verified_signed(prepared,signed,getter=getter,poster=poster,before_post=before_post)
 
     def sign_bot(self, prepared, intent):
         from src.modules.engine.bot_execution import verify_conversion

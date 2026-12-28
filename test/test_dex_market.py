@@ -169,9 +169,9 @@ def test_one_click_market_dialog_no_xdr_and_journal(monkeypatch,tmp_path,side):
     journal=module.PendingOperationJournal(QSettings(str(tmp_path/"market.ini"),QSettings.IniFormat))
     monkeypatch.setattr(module,"PendingOperationJournal",lambda:journal)
     monkeypatch.setattr(module,"prepare_market",lambda intent:prepare_market(intent,getter=provider()))
-    monkeypatch.setattr(module,"verify_local_submission",lambda p:None)
+    monkeypatch.setattr("src.modules.engine.session_signing.verify_local_submission",lambda p,**kw:None)
     posts=[]
-    monkeypatch.setattr(module,"submit_signed",lambda prepared,raw:posts.append((prepared,raw)))
+    monkeypatch.setattr("src.modules.engine.session_signing._submit_verified_signed",lambda prepared,raw,**kw:(kw["before_post"](),posts.append((prepared,raw))))
     monkeypatch.setattr(module,"observe_execution",lambda *args:None)
     monkeypatch.setattr(QMessageBox,"question",lambda *args:pytest.fail("No second confirmation"))
     intent=market_intent(quote(side),"10")
@@ -258,8 +258,8 @@ def test_market_revocation_at_fresh_preflight_blocks_post(monkeypatch,tmp_path):
     journal=module.PendingOperationJournal(QSettings(str(tmp_path/"revoked.ini"),QSettings.IniFormat))
     monkeypatch.setattr(module,"PendingOperationJournal",lambda:journal)
     monkeypatch.setattr(module,"prepare_market",lambda intent:prepare_market(intent,getter=provider()))
-    monkeypatch.setattr(module,"verify_local_submission",lambda p:signer.revoke())
-    monkeypatch.setattr(module,"submit_signed",lambda *args:pytest.fail("Unauthorized POST"))
+    monkeypatch.setattr("src.modules.engine.session_signing.verify_local_submission",lambda p,**kw:signer.revoke())
+    monkeypatch.setattr("src.modules.engine.session_signing._submit_verified_signed",lambda *args,**kw:pytest.fail("Unauthorized POST"))
     dialog=module.WalletOperationDialog(None,controller,"buy",first="XLM",second=TOKEN,quantity="10",
         market_order=market_intent(quote(),"10"),auto_place=True)
     pump(app,lambda:not dialog.busy and dialog.attempted)

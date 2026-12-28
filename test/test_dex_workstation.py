@@ -40,7 +40,7 @@ def test_terminal_layout_and_exact_pair_placement(modern, monkeypatch, tmp_path)
     monkeypatch.setattr("src.modules.frames.wallet_operation_dialog.WalletOperationDialog",Review)
     # Only handoff to the injected dialog; no network request or signing.
     window.offline=False
-    monkeypatch.setattr(window,"signing_session",SimpleNamespace(permits=lambda *_:True))
+    monkeypatch.setattr(window,"signing_session",SimpleNamespace(permits=lambda *_:True,permits_manual_order=lambda *_:True))
     try:
         view.ticket.set_side("sell")
         view.ticket.review.click()

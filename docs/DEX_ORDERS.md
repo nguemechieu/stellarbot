@@ -14,7 +14,7 @@ The displayed pair uses token symbols; the order ticket and submission progress 
   Amendment uses the remaining selling amount and buying units per selling unit;
   the old offer's liabilities are not credited during preflight, so some otherwise
   valid replacements may be refused. Cancellation removes only any surviving remainder.
-- Sign in with the optional matching secret and enable local signing. In the
+- For trading, sign in with your matching secret and select **Enable trading with local signing (15 minutes)**. For manual Mainnet orders, also explicitly select **Allow real Mainnet Buy / Sell orders for this session**. This is disabled at every new login and is not an environment setting or a bot mandate. The Place click is still the authorization for each order; other wallet operations retain their separate controls. In the
   integrated desk, select Buy or Sell, enter the base quantity and limit price,
   then click **Place limit buy/sell**. That click authorizes exactly those terms:
   fresh preflight, internal envelope construction, signing, atomic journal
@@ -23,7 +23,12 @@ The displayed pair uses token symbols; the order ticket and submission progress 
   order form for quantity and price before its Place action.
 - An expired/replaced session, missing signing authority, unsupported network,
   inadequate balance, pending hash or disabled Mainnet opt-in blocks placement.
-  Uncertain submission remains pending; check the ledger instead of resending.
+  The ticket now shows the blocking reason, reconnect action when signing is unavailable,
+  and **Check outstanding transaction** even from a watch-only session. Uncertain
+  submission remains pending; check the ledger instead of resending. The receipt
+  shows confirmed ledger outcome or a specific reason (including spendable amount and reserves);
+  it never asks for a secret or XDR. For cancellation of resting offers use the separately
+  reviewed offer-management workflow or trusted external wallet.
   Amendment and cancellation retain their separate exact-review workflow.
   The existing shared journal and exact-envelope validation are used.
 - Transaction confirmation means an operation was included successfully, not that the

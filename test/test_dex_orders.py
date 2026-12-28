@@ -160,8 +160,9 @@ def test_one_click_local_limit_order(side,cls,monkeypatch,tmp_path):
     journal_type=type(journal)
     monkeypatch.setattr(module,"PendingOperationJournal",lambda:journal)
     monkeypatch.setattr(module,"prepare_limit",lambda *args:prepare_limit(*args,getter=provider()))
-    monkeypatch.setattr(module,"verify_local_submission",lambda prepared:None)
-    def post(prepared,raw):
+    monkeypatch.setattr("src.modules.engine.session_signing.verify_local_submission",lambda prepared,**kw:None)
+    def post(prepared,raw,*,before_post,**kwargs):
+        before_post()
         assert journal[("testnet",ACCOUNT)]==(prepared.tx_hash,prepared.expires)
         signed=TransactionEnvelope.from_xdr(raw,PASSPHRASES["testnet"])
         assert signed.hash_hex()==prepared.tx_hash
@@ -170,7 +171,7 @@ def test_one_click_local_limit_order(side,cls,monkeypatch,tmp_path):
         op,=signed.transaction.operations
         assert isinstance(op,cls) and Decimal(op.amount)==10 and op.price.n==1 and op.price.d==5
         calls.append(prepared.tx_hash)
-    monkeypatch.setattr(module,"submit_signed",post)
+    monkeypatch.setattr("src.modules.engine.session_signing._submit_verified_signed",post)
     monkeypatch.setattr(module,"observe_execution",lambda *args:None)
     monkeypatch.setattr(QMessageBox,"question",lambda *args:pytest.fail("Unexpected second confirmation"))
     dialog=module.WalletOperationDialog(None,controller,side,first="XLM",second=TOKEN,
@@ -219,12 +220,12 @@ def test_direct_limit_fail_closed(case,monkeypatch,tmp_path):
             args=(*args[:-2],"11",args[-1])
         return prepare_limit(*args,getter=provider(usdc="0" if case=="insufficient" else "100"))
     monkeypatch.setattr(module,"prepare_limit",prepare)
-    def verify(prepared):
+    def verify(prepared,**kw):
         if case=="revoke_preflight":
             signer.revoke()
-    monkeypatch.setattr(module,"verify_local_submission",verify)
+    monkeypatch.setattr("src.modules.engine.session_signing.verify_local_submission",verify)
     calls=[]
-    monkeypatch.setattr(module,"submit_signed",lambda *args:calls.append(args))
+    monkeypatch.setattr("src.modules.engine.session_signing._submit_verified_signed",lambda *args,**kw:(kw["before_post"](),calls.append(args)))
     monkeypatch.setattr(module,"observe_execution",lambda *args:None)
     dialog=module.WalletOperationDialog(None,controller,"buy",first="XLM",second=TOKEN,
          quantity="10",limit_price="0.2",auto_place=True)
@@ -253,8 +254,8 @@ def test_standalone_place_click_confirmed_on_ledger_not_fill(monkeypatch,tmp_pat
     journal=module.PendingOperationJournal(QSettings(str(tmp_path/"standalone.ini"),QSettings.IniFormat))
     monkeypatch.setattr(module,"PendingOperationJournal",lambda:journal)
     monkeypatch.setattr(module,"prepare_limit",lambda *args:prepare_limit(*args,getter=provider()))
-    monkeypatch.setattr(module,"verify_local_submission",lambda *args:None)
-    monkeypatch.setattr(module,"submit_signed",lambda prepared,raw:calls.append(prepared.tx_hash))
+    monkeypatch.setattr("src.modules.engine.session_signing.verify_local_submission",lambda *args,**kw:None)
+    monkeypatch.setattr("src.modules.engine.session_signing._submit_verified_signed",lambda prepared,raw,**kw:(kw["before_post"](),calls.append(prepared.tx_hash)))
     def confirmed(network,account,digest,expires):
         stamp=datetime.now(timezone.utc).isoformat()
         return ExecutionEvidence(network,account,digest,expires,"CONFIRMED",stamp,100,stamp,1,100)
