@@ -10,16 +10,18 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 [Getting started](#getting-started) · [Current features](#current-features) · [Market data and research](#market-data-and-research) · [Live trading roadmap](#live-trading-roadmap) · [Security](SECURITY.md) · [CI](https://github.com/nguemechieu/stellarbot/actions)
 
-> **Development release candidate — 1.1.0rc1.** The supported application is currently read-only and paper-only. It does not place live orders, move funds, create wallets, change trustlines, or sign transactions. Mainnet access provides public observations, not live execution. Do not use the archived execution code with real funds.
+> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live orders, move funds, create wallets, change trustlines, or sign transactions. Mainnet access provides public observations, not live execution. The original transaction controls are preserved, but live submission remains disabled pending verification. Do not run older exposed-key builds with real funds.
 
 ## Current features
 
 | Capability | Status |
 | --- | --- |
-| Stellar Testnet and Mainnet account monitoring | Available; Testnet is the default |
+| Original Login, Home, Dashboard and 16 workspace tabs | Restored; public account session, Testnet default |
+| Stellar Testnet and Mainnet account monitoring | Available through the original workspace or optional monitor |
 | Asset balances and trustline inspection | Available; exact issuer and liquidity-pool identity, not just token symbol |
 | Historical market data | Available through the read-only Horizon importer |
 | Strategy backtesting | Available; deterministic MACD/RSI funded-spot simulation |
+| Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
 | Desktop research workspace | Available; input validation, cancellable runs, equity and drawdown charts, fill history and JSON export |
 | Live executable quotes, order placement, signing and settlement | Development roadmap; not yet enabled |
 | Automated live strategies | Development roadmap; not yet enabled |
@@ -36,7 +38,7 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 - Python 3.11–3.13 and Git.
 - Windows or Linux (automated CI matrix); macOS is not independently validated.
 - An internet connection for Horizon account observations and data acquisition. Offline research and the smoke test do not require live financial access.
-- No private key, API credential or wallet seed is required to use the supported candidate.
+- No private key, API credential or wallet seed is required for public-account login. The original masked key field permits optional local matching only; it is cleared immediately and never saved or sent to a provider.
 
 On Ubuntu or Debian, install the Qt runtime libraries if needed:
 
@@ -77,12 +79,12 @@ stellarbot
 
 Run `stellarbot --version` to check the installed version. The command `stellarbot --smoke-test` opens and closes the GUI without contacting the network.
 
-### Monitor a Stellar account
+### Log in to the original StellarBot workspace
 
 1. Select **Testnet** or **Mainnet**.
 2. Enter a public Stellar account address beginning with `G`.
-3. Check balances, trustline authorization (when available), the exact asset issuer/pool and observation timestamps.
-4. Change the network or address to start a new observation; previous account evidence is discarded.
+3. Click **Login**. The application checks the selected network and then opens the original Home workspace, Dashboard, and existing tabs. The optional masked key field checks that a key matches the public address locally; it grants no transaction authority.
+4. Use **File → Log out** before switching accounts or networks. Previous account state and the running research process are detached. Run `stellarbot --monitor` for the optional standalone monitor.
 
 An observed balance is not a confirmed spendable balance. Native XLM reserve requirements, liabilities, fees and trustline rules must be checked separately before any future transaction.
 
@@ -102,7 +104,7 @@ The importer validates the network passphrase, exact asset identifiers, retained
 
 ### 2. Run a paper experiment
 
-In the desktop application, select **Open Paper Research**, open `candles.json`, set the UTC cutoff to the dataset's exclusive end, configure strategy costs and risk settings, and run the experiment. Review the equity and drawdown curves, hypothetical fills, positions and evidence hashes. Export the full results as JSON.
+In the original desktop workspace, select **Tools → Paper Research** (or **Open Paper Research** in the optional monitor), open `candles.json`, set the UTC cutoff to the dataset's exclusive end, configure strategy costs and risk settings, and run the experiment. Review the equity and drawdown curves, hypothetical fills, positions and evidence hashes. Export the full results as JSON.
 
 Or use the command line:
 
@@ -145,7 +147,7 @@ python -m twine check dist/*
 python test/check_wheel.py
 ```
 
-Use `QT_QPA_PLATFORM=offscreen` when running GUI tests without a display. The coverage gate measures the supported `stellarbot_app` package, not the archived `src/` tree. The [release candidate workflow](https://github.com/nguemechieu/stellarbot/actions/workflows/python-publish.yml) builds and verifies downloadable artifacts without publishing to a package registry.
+Use `QT_QPA_PLATFORM=offscreen` when running GUI tests without a display. The existing coverage gate measures `stellarbot_app`; separate desktop integration regressions exercise the restored original Login, Dashboard and frames. Whole-workstation coverage has not yet been established. The [release candidate workflow](https://github.com/nguemechieu/stellarbot/actions/workflows/python-publish.yml) builds and verifies downloadable artifacts without publishing to a package registry.
 
 ## Documentation
 
@@ -159,10 +161,11 @@ Use `QT_QPA_PLATFORM=offscreen` when running GUI tests without a display. The co
 
 ## Security and support
 
-Never enter or commit wallet seeds, signing credentials or private keys. The old execution paths are not shipped as supported entrypoints, and historical credentials must be treated as potentially compromised; see [SECURITY.md](SECURITY.md). Do not run an old executable or reuse exposed secrets.
+Never enter wallet seeds into chat, issues or source code. Do not reuse previously exposed keys. The old signing and submission paths remain blocked, and historical credentials must be treated as potentially compromised; see [SECURITY.md](SECURITY.md). Do not run an old executable or reuse exposed secrets.
 
 Report ordinary bugs through [GitHub Issues](https://github.com/nguemechieu/stellarbot/issues). Include your installed version, operating system, reproduction steps and sanitized error messages. Report security vulnerabilities privately to the repository owner; do not post credentials or sensitive wallet data in public issues.
 
 ## License
 
 [Apache License 2.0](LICENSE). StellarBot is an independent application; it is not an official Stellar Development Foundation product.
+

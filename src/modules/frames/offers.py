@@ -118,21 +118,21 @@ class Offers(QFrame):
 
                     price = float(getattr(offer, "price", 0.0))
                     volume = float(getattr(offer, "amount", 0.0))
-                    change = calculate_change(price)
-                    signal = analyze_offer(change)
+                    change = None
+                    signal = "Not evaluated"
 
                     # --- Populate cells ---
                     self.table.setItem(i, 0, QTableWidgetItem(market))
                     self.table.setItem(i, 1, QTableWidgetItem(f"{price:.5f}"))
                     self.table.setItem(i, 2, QTableWidgetItem(f"{volume:.2f}"))
-                    self.table.setItem(i, 3, QTableWidgetItem(f"{change:+.2f}%"))
+                    self.table.setItem(i, 3, QTableWidgetItem("Unavailable"))
                     self.table.setItem(i, 4, QTableWidgetItem(signal))
 
                     # --- Colors ---
                     bg_color = QColor(random_color())
                     self.table.item(i, 0).setBackground(QBrush(bg_color))
 
-                    change_color = QColor("#4CAF50") if change > 0 else QColor("#F44336")
+                    change_color = QColor("#B0BEC5")
                     self.table.item(i, 3).setForeground(QBrush(change_color))
 
                     signal_item = self.table.item(i, 4)
@@ -211,3 +211,4 @@ class Offers(QFrame):
 
         except Exception as e:
             print(f"[Offers] Error showing details: {e}")
+

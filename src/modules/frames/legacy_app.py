@@ -18,6 +18,8 @@ from src.modules.engine.settings_manager import SettingsManager
 from src.modules.engine.smart_bot import SmartBot
 from src.modules.frames import about, help, home, login, preferences
 from src.modules.frames.theme_manager import ThemeManager
+from stellarbot_app.brand import brand_icon
+from stellarbot_app.public_account import fetch_account
 
 
 # ============================================================
@@ -97,10 +99,17 @@ class StellarBot(QMainWindow):
 
     log_signal = QtCore.Signal(str)  # Thread-safe log signal
 
-    def __init__(self):
+    def __init__(self, *, fetch=fetch_account, bot_factory=SmartBot, offline=False):
         super().__init__()
+        self.fetch_account = fetch
+        self.bot_factory = bot_factory
+        self.offline = offline
+        self._closing = False
+        self.network = None
+        self.account_snapshot = None
+        self.research_window = None
         self.setWindowTitle("StellarBot")
-        self.setWindowIcon(QIcon("stellarbot.ico"))
+        self.setWindowIcon(brand_icon())
         self.setGeometry(100, 100, 1550, 850)
 
         # --- Logger ---
@@ -135,16 +144,16 @@ class StellarBot(QMainWindow):
         self.db_worker = None
 
         self.account_id = ""
-        self.secret_key = ""
         self.liquidity_df = pd.DataFrame()
 
         self.server_msg = {"status": "OFF", "message": "", "info": "", "error": ""}
 
         # --- UI setup ---
         self.log_signal.connect(self._log_to_console)
-        self._init_tray_icon()
-        self._init_async_db()
-        self._init_console_panel()
+        self.console_log = None
+        if QSystemTrayIcon.isSystemTrayAvailable() and not offline:
+            self._init_tray_icon()
+        self.show_frame("Login")
 
 
 
@@ -175,7 +184,7 @@ class StellarBot(QMainWindow):
     # Tray Icon
     # ============================================================
     def _init_tray_icon(self):
-        self.tray_icon = QSystemTrayIcon(QIcon("stellarbot.ico"), self)
+        self.tray_icon = QSystemTrayIcon(brand_icon(), self)
         menu = QMenu()
         menu.addAction("Show", self.show)
         menu.addAction("Start Bot", self.start_bot)
@@ -216,50 +225,54 @@ class StellarBot(QMainWindow):
     @QtCore.Slot(str)
     def _log_to_console(self, message: str):
         timestamp = QtCore.QDateTime.currentDateTime().toString("hh:mm:ss")
-        self.console_log.append(f"{timestamp} - {message}")
+        if self.console_log is not None:
+            self.console_log.append(f"{timestamp} - {message}")
 
     # ============================================================
     # Bot Control
     # ============================================================
-    def start_bot(self):
-        """Start the trading bot."""
-        try:
-            if not (self.account_id and self.secret_key):
-                self.show_error("Please log in or set Stellar account credentials.")
-                return
-            if self.bot and getattr(self.bot, "running", False):
-                self.logger.warning("Bot already running.")
-                return
+    def open_account(self, snapshot):
+        """A verified public account opens the original Home frame."""
+        self.logout(show_login=False)
+        self.account_id, self.network = snapshot.account_id, snapshot.network
+        self.account_snapshot = snapshot
+        self.bot = self.bot_factory(self, snapshot=snapshot)
+        self.server = self.bot.server
+        self.server_msg = {"status": "STOPPED", "info": f"{self.network} · public account", "message": "Live signing not authorized", "error": ""}
+        self.show_frame("Home")
+        if not self.offline:
+            self.bot.refresh_public_records()
 
-            self.bot = SmartBot(controller=self, test_mode=True)
-            self.bot.start()
-            self.log_signal.emit("🚀 SmartBot started successfully.")
-            self.notify("SmartBot started successfully.")
-        except Exception as e:
-            self.show_error(f"Error starting bot: {e}")
-            self.log_signal.emit(f"❌ Error starting bot: {e}")
+    def logout(self, *, show_login=True):
+        if self.bot is not None:
+            self.bot.stop()
+        self.bot = None
+        self.server = None
+        self.account_id = ""
+        self.network = None
+        self.account_snapshot = None
+        if show_login:
+            self.show_frame("Login")
+
+    def start_bot(self):
+        if self.bot is None:
+            self.show_error("Sign in to your Stellar account first.")
+            return
+        self.bot.start()
 
     def stop_bot(self):
-        """Stop bot safely."""
-        try:
-            if self.bot and getattr(self.bot, "running", False):
-                self.bot.stop()
-                self.notify("SmartBot stopped.")
-                self.log_signal.emit("🛑 SmartBot stopped.")
-            else:
-                self.log_signal.emit("⚠️ Bot not running.")
-        except Exception as e:
-            self.show_error(f"Error stopping bot: {e}")
+        if self.bot is not None:
+            self.bot.stop()
 
     def run_backtest(self):
-        """Run a test simulation."""
-        try:
-            self.bot = self.bot or SmartBot(self, test_mode=True)
-            results = self.bot.backtest(self.bot.selling, self.bot.buying, days=5)
-            self.log_signal.emit(f"🧠 Backtest Results: {results}")
-            self.notify(f"Backtest completed. ROI: {results['roi']:.2f}%")
-        except Exception as e:
-            self.show_error(f"Backtest failed: {e}")
+        self.open_research()
+
+    def open_research(self):
+        from stellarbot_app.research_workspace import ResearchWorkspace
+        if self.research_window is None:
+            self.research_window = ResearchWorkspace(self)
+        self.research_window.show()
+        self.research_window.raise_()
 
     # ============================================================
     # Frame Management
@@ -278,9 +291,12 @@ class StellarBot(QMainWindow):
             self.show_error(f"Unknown frame: {name}")
             return
 
+        if name == "Home" and self.bot is None:
+            name, frame_class = "Login", login.Login
         if self.current_frame:
-            self.current_frame.setParent(None)
-            self.current_frame.deleteLater()
+            old = self.takeCentralWidget()
+            if old is not None:
+                old.deleteLater()
 
         frame = frame_class(self, self)
         self.setCentralWidget(frame)
@@ -299,10 +315,10 @@ class StellarBot(QMainWindow):
 
     def closeEvent(self, event: QtGui.QCloseEvent):
         """Graceful shutdown."""
+        self._closing = True
         self.logger.info("Shutting down StellarBot...")
         try:
-            if self.bot and getattr(self.bot, "running", False):
-                self.bot.stop()
+            self.logout(show_login=False)
             if self.db:
                 self.db.close()
             if self.tray_icon:
@@ -315,3 +331,4 @@ class StellarBot(QMainWindow):
 # ============================================================
 # Entry Point
 # ============================================================
+

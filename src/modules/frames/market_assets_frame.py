@@ -115,6 +115,8 @@ class MarketAssetsFrame(QFrame):
                 # Action button
                 btn = QPushButton("Untrust" if trusted else "Trust")
                 btn.clicked.connect(lambda _, c=code, isr=issuer, t=trusted: self._toggle_trustline(c, isr, t))
+                btn.setEnabled(False)
+                btn.setToolTip("Trustline changes require verified wallet authorization.")
                 self.table.setCellWidget(i, 5, btn)
 
                 # Row colors
@@ -178,3 +180,4 @@ class MarketAssetsFrame(QFrame):
     # ------------------------------------------------------------------
     def _set_status(self, text):
         self.status_label.setText(text)
+

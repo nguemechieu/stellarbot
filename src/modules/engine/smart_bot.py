@@ -3,9 +3,38 @@ import logging, threading, time
 from datetime import datetime, timedelta
 from typing import List, Dict, Tuple, Optional, Callable
 import pandas as pd
-from stellar_sdk import Server, Asset, Keypair, TransactionBuilder, Network, ManageSellOffer
+from stellar_sdk import Server, Asset, Keypair
+from stellar_sdk.client.requests_client import RequestsClient
+from urllib.parse import urlsplit
+import requests
+from stellarbot_app.public_account import HORIZON, fetch_account
 from ta.momentum import RSIIndicator
 from ta.trend import MACD
+
+
+class PublicHorizonSession(requests.Session):
+    """Allow bounded public reads only on the selected Horizon host."""
+    def __init__(self, root):
+        super().__init__()
+        self.host = urlsplit(root).netloc
+
+    def request(self, method, url, **kwargs):
+        parsed = urlsplit(url)
+        if method.upper() != "GET" or parsed.scheme != "https" or parsed.netloc != self.host:
+            raise RuntimeError("Only public reads on the selected network are permitted.")
+        kwargs["allow_redirects"] = False
+        return super().request(method, url, **kwargs)
+
+
+class PublicHorizonClient(RequestsClient):
+    def __init__(self, root):
+        super().__init__(num_retries=0, request_timeout=5, session=PublicHorizonSession(root))
+
+    def get(self, url, params=None, max_content_size=None):
+        return super().get(url, params, min(max_content_size or 2**21, 2**21))
+
+    def post(self, *args, **kwargs):
+        raise RuntimeError("Financial submission is not authorized.")
 
 
 # ===============================================================
@@ -33,7 +62,7 @@ class EventListener:
 class SmartBot:
     """💡 Advanced Stellar Trading Bot — stable, threaded, and UI-ready."""
 
-    def __init__(self, controller):
+    def __init__(self, controller, *, snapshot=None, server=None):
         self.controller = controller
         self.logger = self._setup_logger()
         self.running = False
@@ -42,14 +71,18 @@ class SmartBot:
         self.resolution = 3600000  # 1h
 
         # --- Stellar Setup ---
-        self.server = Server("https://horizon.stellar.org")
+        self.network = controller.network
         self.account_id = controller.account_id
+        root = HORIZON[self.network]
+        self.server = server or Server(root, client=PublicHorizonClient(root))
         self.keypair = Keypair.from_public_key(self.account_id)
-        self.account = self.server.load_account(self.account_id)
+        self.account = None
+        self._stop_event = threading.Event()
+        self._refresh_thread = None
 
         # --- Default pair ---
         self.selling = Asset.native()
-        self.buying = Asset("USDC", "GDMTVHLWJTHSUDMZVVMXXH6VJHA2ZV3HNG5LYNAZ6RTWB7GISM6PGTUV")
+        self.buying = None
 
         # --- State & Lock ---
         self._lock = threading.Lock()
@@ -76,7 +109,8 @@ class SmartBot:
         self.events.subscribe("market_update", self._on_market_update)
 
         # --- Initialization ---
-        self._initialize_account()
+        if snapshot is not None:
+            self._set_snapshot(snapshot)
         self.logger.info("✅ SmartBot initialized successfully.")
 
     # ===============================================================
@@ -94,72 +128,97 @@ class SmartBot:
     # ===============================================================
     # ACCOUNT INIT
     # ===============================================================
+    def _set_snapshot(self, snapshot):
+        if snapshot.account_id != self.account_id or snapshot.network != self.network:
+            raise RuntimeError("Account context mismatch.")
+        balances = []
+        for b in snapshot.balances:
+            row = {"asset_type": b.kind, "balance": str(b.amount)}
+            if b.kind.startswith("credit_"):
+                row.update(asset_code=b.code, asset_issuer=b.issuer, is_authorized=b.authorized)
+                if self.buying is None and b.authorized:
+                    self.buying = Asset(b.code, b.issuer)
+            elif b.kind == "liquidity_pool_shares":
+                row["liquidity_pool_id"] = b.issuer
+            balances.append(row)
+        self.accounts_df = pd.DataFrame([{"account_id": snapshot.account_id,
+                                         "balances": balances,
+                                         "last_modified_ledger": snapshot.ledger}])
+        self.assets_df = pd.DataFrame(balances)
+
+    def refresh_public_records(self):
+        if self._refresh_thread and self._refresh_thread.is_alive():
+            return
+        self._refresh_thread = threading.Thread(target=self._initialize_account, daemon=True)
+        self._refresh_thread.start()
+
     def _initialize_account(self):
-        try:
-            self.account = self.server.load_account(self.account_id)
-            self.assets_df = pd.DataFrame(self.server.assets().call())
-            self.accounts_df = pd.DataFrame([self.server.accounts().account_id(self.account_id).call()])
-            self.transactions_df = pd.DataFrame([self.server.transactions().for_account(self.account_id).call()])
-            self.effects_df = pd.DataFrame([self.server.effects().for_account(self.account_id).call()])
-            self.offers_df = pd.DataFrame([self.server.offers().call()])
-            self.orderbook_df = pd.DataFrame([self.server.orderbook(self.selling,self.buying).call()])
-            self.payments_df = pd.DataFrame([self.server.payments().for_account(self.account_id).call()])
-            self.trades_df = pd.DataFrame([self.server.trades().for_account(self.account_id).call()])
-            self.fees_stats_df = pd.DataFrame([self.server.fee_stats().call()])
-            self.operations_df = pd.DataFrame([self.server.operations().for_account(self.account_id).call()])
-            self.ledger_df = pd.DataFrame([self.server.ledgers().order(desc=True).limit(50).call()])
-        except Exception as e:
-            self.logger.error(f"Initialization failed: {e}")
+        # Public records only; never block login or send a credential to Horizon.
+        readers = (
+            ("transactions_df", lambda: self.server.transactions().for_account(self.account_id).limit(50).call(), False),
+            ("effects_df", lambda: self.server.effects().for_account(self.account_id).limit(50).call(), True),
+            ("offers_df", lambda: self.server.offers().for_account(self.account_id).limit(50).call(), True),
+            ("payments_df", lambda: self.server.payments().for_account(self.account_id).limit(50).call(), False),
+        )
+        for name, reader, flatten in readers:
+            if self._stop_event.is_set():
+                break
+            try:
+                data = reader()
+                rows = data.get("_embedded", {}).get("records", []) if flatten else [data]
+                setattr(self, name, pd.DataFrame(rows))
+            except Exception:
+                self.logger.warning("%s unavailable", name)
 
     # ===============================================================
     # START/STOP
     # ===============================================================
     def start(self):
-        raise RuntimeError("Legacy automated trading is disabled in this release candidate.")
+        with self._lock:
+            if self.running or (self.thread and self.thread.is_alive()):
+                return
+            if self.buying is None:
+                raise RuntimeError("No issuer-qualified credit asset is available.")
+            self._stop_event.clear()
+            self.running = True
+            self._status("RUNNING", "Research only — no orders will be placed")
+            self.thread = threading.Thread(target=self._run_loop, daemon=True)
+            self.thread.start()
 
     def stop(self):
-        """Stop trading and background updates."""
+        self._stop_event.set()
         self.running = False
-        self.logger.info("🛑 Stopping SmartBot...")
-        if self.thread and self.thread.is_alive():
-            self.thread.join(timeout=5)
-        self.logger.info("✅ SmartBot stopped.")
+        self._status("STOPPED", "Research stopped; no signing authority")
+
+    def _status(self, status, message):
+        if getattr(self.controller, "bot", None) is self:
+            self.controller.server_msg.update(status=status, message=message)
 
     # ===============================================================
     # MAIN LOOP
     # ===============================================================
     def _run_loop(self):
-        """Main trading strategy loop."""
+        """Preserve the original MACD/RSI rules as read-only signal research."""
         try:
-            pairs = self._create_trading_pairs()
-            if not pairs:
-                self.logger.warning("⚠️ No trading pairs found.")
-                return
-
-            while self.running:
-                start_time = time.time()
-                for base, quote in pairs:
+            while not self._stop_event.is_set():
+                for base, quote in self._create_trading_pairs():
+                    if self._stop_event.is_set():
+                        break
                     df = self._fetch_ohlcv(base, quote)
-                    if df is None or df.empty:
+                    if df is None or len(df) < 35:
+                        self._status("DEGRADED", "Insufficient completed research candles")
                         continue
                     self._apply_indicators(df)
-                    signal = self._generate_signal(df, f"{base.code}/{quote.code}")
-                    if signal:
-                        self.execute_trade(signal)
-
-                    # Notify UI
-                    self.events.notify("market_update", {
-                        "timestamp": datetime.now(),
-                        "pair": f"{base.code}/{quote.code}",
-                        "status": "RUNNING"
-                    })
-
-                time.sleep(max(0, self.interval_seconds - (time.time() - start_time)))
-
-        except Exception as e:
-            self.logger.exception(f"Fatal bot error: {e}")
+                    pair = f"{base.code}/{quote.code}:{quote.issuer}"
+                    signal = self._generate_signal(df, pair)
+                    if not self._stop_event.is_set():
+                        self._status("RUNNING", f"Research signal: {signal['side'] if signal else 'HOLD'} · {pair}")
+                self._stop_event.wait(self.interval_seconds)
+        except Exception:
+            self._status("DEGRADED", "Research data unavailable")
         finally:
             self.running = False
+            self._status("STOPPED", "Research stopped; no orders submitted")
 
     # ===============================================================
     # STRATEGY
@@ -181,22 +240,22 @@ class SmartBot:
     # MARKET DATA
     # ===============================================================
     def _fetch_ohlcv(self, base: Asset, quote: Asset, start_time=None, end_time=None) -> Optional[pd.DataFrame]:
+        from stellarbot_app.market_data import acquire_history
         try:
-            end_time = end_time or int(datetime.now().timestamp() * 1000)
-            start_time = start_time or end_time - 24 * 3600 * 1000
-            data = self.server.trade_aggregations(
-                base=base, counter=quote, start_time=start_time, end_time=end_time, resolution=self.resolution
-            ).call()
-            recs = data.get("_embedded", {}).get("records", [])
-            if not recs:
-                return pd.DataFrame()
-            df = pd.DataFrame(recs)
-            for c in ["open", "high", "low", "close"]:
-                df[c] = pd.to_numeric(df[c], errors="coerce")
-            df["timestamp"] = pd.to_datetime(df["timestamp"].astype(float) / 1000, unit="s", utc=True)
+            cutoff = int(time.time()) // 3600 * 3600
+            evidence = acquire_history(self.network,
+                {"code": base.code, "issuer": base.issuer},
+                {"code": quote.code, "issuer": quote.issuer},
+                3600, cutoff - 48 * 3600, cutoff, cancelled=self._stop_event.is_set)
+            if evidence.dataset is None:
+                return None
+            import json
+            rows = json.loads(evidence.dataset)["candles"]
+            df = pd.DataFrame(rows)
+            df["close"] = pd.to_numeric(df["close"])
             return df
-        except Exception as e:
-            self.logger.warning(f"Fetch error: {e}")
+        except Exception:
+            self.logger.warning("Historical research data unavailable")
             return None
 
     # ===============================================================
@@ -262,20 +321,11 @@ class SmartBot:
     # HELPERS
     # ===============================================================
     def _create_trading_pairs(self):
-        try:
-            balances = self.server.accounts().account_id(self.account_id).call()["balances"]
-            assets = [
-                Asset(b.get("asset_code"), b.get("asset_issuer"))
-                for b in balances if b.get("asset_type") != "native"
-            ]
-            pairs = [(Asset.native(), a) for a in assets]
-            self.logger.info(f"Created {len(pairs)} trading pairs.")
-            return pairs
-        except Exception as e:
-            self.logger.error(f"Pair creation failed: {e}")
+        if self.accounts_df.empty:
             return []
+        return [(Asset.native(), Asset(row["asset_code"], row["asset_issuer"]))
+                for row in self.accounts_df.iloc[0]["balances"]
+                if row["asset_type"].startswith("credit_") and row.get("is_authorized") is True]
 
     def _on_market_update(self, event, data):
-        msg = f"Market updated at {data.get('timestamp', datetime.now())}"
-        self.controller.server_msg.update({"status": "RUNNING", "message": msg})
-        self.logger.debug(msg)
+        self._status("RUNNING", "Research market observation updated")

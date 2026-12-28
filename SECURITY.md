@@ -1,6 +1,6 @@
 # Security and incident response
 
-This is a development release candidate, not a live trading release. Its supported entrypoint only reads public Stellar accounts. It does not accept, persist, derive or transmit private signing credentials, build transactions, or submit orders.
+This is a development release candidate, not a live trading release. Its original Login and Home workspace use public Stellar data. A masked optional key field verifies the matching public key locally, clears the input immediately, and never sends or persists the seed. That check is not proof of current on-chain signing authority. No private signing key is retained by the controller or bot, and no transaction is built or submitted.
 
 ## Historical exposure
 
@@ -13,3 +13,4 @@ The repository owner should independently:
 - Delete local plaintext exports or settings only after securing legitimate recovery material. Never delete financial records automatically.
 
 No token or wallet credential is required to run the RC. Report suspected vulnerabilities privately to the repository owner; do not publish credential values.
+

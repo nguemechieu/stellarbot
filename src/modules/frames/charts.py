@@ -71,15 +71,6 @@ class Charts(QFrame):
             'renko': Renko,
         }
 
-        # Placeholder data for offline charts
-        self.data = {
-            'Open': [100, 120, 90, 110, 130, 105, 115, 125, 140, 110],
-            'High': [110, 130, 105, 125, 145, 115, 125, 135, 150, 120],
-            'Low': [90, 100, 85, 95, 115, 85, 95, 105, 120, 90],
-            'Close': [105, 125, 100, 115, 135, 105, 115, 125, 140, 115],
-            'Volume': [1000, 2000, 1500, 1800, 3000, 1500, 1800, 2500, 500, 1800],
-        }
-
         # UI Layout
         layout = QVBoxLayout(self)
         self.setup_toolbar(layout)
@@ -95,7 +86,7 @@ class Charts(QFrame):
         self.add_chart()
 
         # Auto-sync timer
-        self.sync_timer = QtCore.QTimer()
+        self.sync_timer = QtCore.QTimer(self)
         self.sync_timer.timeout.connect(self.sync_all_charts)
         self.sync_timer.start(30000)  # every 30 seconds
 
@@ -145,36 +136,24 @@ class Charts(QFrame):
     # 🌐 Load Assets from SmartBot / Horizon
     # ---------------------------------------------------------
     def load_assets_from_smartbot(self):
-        """Populate combo boxes using SmartBot assets or fallback to Horizon."""
+        """Preserve original chart picker with exact account-scoped assets."""
         self.assets_combobox1.clear()
         self.assets_combobox2.clear()
-
-        try:
-            if self.bot and hasattr(self.bot, "accounts_df"):
-                df = self.bot.accounts_df
-                if not df.empty and "asset_code" in df.columns:
-                    asset_codes = sorted(df["asset_code"].dropna().unique().tolist())
-                else:
-                    asset_codes = ["XLM", "USDC"]
-            else:
-                # fallback: minimal call to horizon
-                assets_data = self.bot.server.assets().limit(200).call()
-                embedded = assets_data.get("_embedded", {}).get("records", [])
-                asset_codes = [a.get("asset_code", "XLM") for a in embedded if a.get("asset_code")]
-
-            # populate
-            self.assets_combobox1.addItems(asset_codes)
-            self.assets_combobox2.addItems(["USDC", "USD", "BTC", "EUR"])
-            self.status_label.setText(f"✅ Loaded {len(asset_codes)} assets from SmartBot")
-        except Exception as e:
-            self.assets_combobox1.addItems(["XLM", "BTC", "ETH"])
-            self.assets_combobox2.addItems(["USDC", "USD"])
-            self.status_label.setText(f"⚠️ Asset load failed: {e}")
+        pairs = self.bot._create_trading_pairs()
+        if pairs:
+            self.assets_combobox1.addItem("XLM", pairs[0][0])
+        for _, quote in pairs:
+            self.assets_combobox2.addItem(f"{quote.code}:{quote.issuer}", quote)
+        self.status_label.setText("Select a network-qualified market" if pairs else "No issuer-qualified credit asset in account")
 
     # ---------------------------------------------------------
     # 🪟 Chart Management
     # ---------------------------------------------------------
     def add_chart(self):
+        base, quote = self.assets_combobox1.currentData(), self.assets_combobox2.currentData()
+        if base is None or quote is None:
+            self.status_label.setText("No issuer-qualified market selected.")
+            return
         asset_pair = f"{self.assets_combobox1.currentText()}/{self.assets_combobox2.currentText()}"
         chart_label = f"{asset_pair} - {self.chart_type.upper()}"
 
@@ -188,12 +167,21 @@ class Charts(QFrame):
 
         try:
             if self.chart_type == "candle":
-                chart_widget = chart_class(new_tab, self.controller)  # live
+                chart_widget = chart_class(new_tab, self.controller, pair=(base, quote))
             else:
-                chart_widget = chart_class(new_tab, self.controller, self.data)
+                import pandas as pd
+                evidence = pd.DataFrame(columns=["Date", "Open", "High", "Low", "Close", "Volume"])
+                for ix in range(self.notebook.count()):
+                    existing = getattr(self.notebook.widget(ix), "chart_widget", None)
+                    if isinstance(existing, DexTradingChart) and existing.base_asset == base and existing.counter_asset == quote and not existing.df.empty:
+                        evidence = existing.df.reset_index().rename(columns={"open":"Open", "high":"High", "low":"Low", "close":"Close"})
+                        break
+                chart_label += " · observed"
+                chart_widget = chart_class(new_tab, self.controller, evidence)
 
             tab_layout.addWidget(chart_widget)
             new_tab.chart_widget = chart_widget
+            new_tab.asset_pair = (base, quote)
             self.notebook.addTab(new_tab, chart_label)
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Chart Error", f"Failed to load chart: {e}")
@@ -205,7 +193,9 @@ class Charts(QFrame):
     def remove_chart(self):
         idx = self.notebook.currentIndex()
         if idx >= 0:
+            tab = self.notebook.widget(idx)
             self.notebook.removeTab(idx)
+            tab.deleteLater()
         else:
             QtWidgets.QMessageBox.information(self, "Info", "No charts open to remove.")
 
@@ -225,10 +215,19 @@ class Charts(QFrame):
             tab = self.notebook.widget(i)
             chart_widget = getattr(tab, "chart_widget", None)
             if chart_widget:
-                worker = ChartRefreshWorker(chart_widget, callback=self._on_chart_synced)
-                self.thread_pool.start(worker)
+                if hasattr(chart_widget, "_refresh_data"):
+                    chart_widget._refresh_data()
+                elif hasattr(chart_widget, "refresh_chart"):
+                    for j in range(count):
+                        source_tab = self.notebook.widget(j)
+                        source = getattr(source_tab, "chart_widget", None)
+                        if isinstance(source, DexTradingChart) and source_tab.asset_pair == tab.asset_pair and not source.df.empty:
+                            chart_widget.df = source.df.copy().rename(columns={"open":"Open", "high":"High", "low":"Low", "close":"Close"})
+                            break
+                    chart_widget.refresh_chart()
 
     @Slot(str)
     def _on_chart_synced(self, message: str):
         """Update UI after individual chart completes refresh."""
         self.status_label.setText(message)
+
