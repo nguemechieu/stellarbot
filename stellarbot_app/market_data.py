@@ -5,6 +5,7 @@ from decimal import Decimal, localcontext, Context
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic
@@ -90,6 +91,27 @@ def _unique(pairs):
     return result
 
 
+# Public Horizon requests are not authenticated account or signing APIs. Refuse
+# an unexpected credential-bearing response rather than fingerprinting it.
+_PRIVATE_FIELDS=frozenset({"password","passwd","secret","secret_key","private_key",
+    "seed","seed_phrase","mnemonic","access_token","refresh_token","api_key",
+    "authorization","session_token","client_secret","credentials"})
+
+
+def _reject_private_fields(body, *, identity=False):
+    stack=[body]
+    while stack:
+        node=stack.pop()
+        if isinstance(node,dict):
+            for key,value in node.items():
+                normalized=key.casefold().replace("-","_")
+                if normalized in _PRIVATE_FIELDS or (normalized=="network_passphrase" and not identity):
+                    raise MarketDataError("Unexpected credential-like data in public Horizon response.")
+                stack.append(value)
+        elif isinstance(node,list):
+            stack.extend(node)
+
+
 class _HorizonReader:
     def __init__(self, network, getter, cancelled):
         self.host = HORIZON[network]
@@ -100,6 +122,9 @@ class _HorizonReader:
         self.responses = []
 
     def read(self, path, params=None):
+        # Never use this evidence reader for arbitrary URLs or account secrets.
+        if path not in ("/","/trades","/trade_aggregations") and not re.fullmatch(r"/ledgers/[1-9][0-9]{0,15}",path):
+            raise MarketDataError("Unsupported public market-data endpoint.")
         _check_budget(self.started, self.cancelled)
         try:
             with self.getter(self.host + path, params=params or {}, timeout=(8, 12),
@@ -118,12 +143,23 @@ class _HorizonReader:
                         raise MarketDataError("Horizon response exceeded the size limit.")
                     chunks.append(chunk)
                 payload = b"".join(chunks)
-                self.responses.append({"path": path, "params": params or {}, "http_status": status,
-                                       "response_sha256": hashlib.sha256(payload).hexdigest(),
-                                       "response_bytes": size})
                 result = json.loads(payload, object_pairs_hook=_unique)
                 if not isinstance(result, dict):
                     raise MarketDataError("Invalid Horizon response.")
+                _reject_private_fields(result,identity=path=="/")
+                metadata={"path":path,"params":params or {},"http_status":status,"response_bytes":size}
+                if path=="/":
+                    # The public Stellar network identifier is not a password.
+                    # Validate it by equality and retain only the outcome;
+                    # never hash this identity/metadata response.
+                    if result.get("network_passphrase")!=PASSPHRASES[self.network]:
+                        raise MarketDataError("Horizon network identity mismatch.")
+                    metadata["network_identity_verified"]=True
+                else:
+                    # SHA-256 identifies exact bytes of public market/ledger
+                    # evidence. It is not password hashing or authentication.
+                    metadata["response_sha256"]=hashlib.sha256(payload).hexdigest()
+                self.responses.append(metadata)
                 return result
         except MarketDataError:
             raise

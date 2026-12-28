@@ -18,3 +18,18 @@ The repository owner should independently:
 
 No token or wallet credential is required to run the RC. Report suspected vulnerabilities privately to the repository owner; do not publish credential values.
 
+
+## CodeQL alert #20: public network identity
+
+The alert's reported 24-step data flow originates in a test fixture at
+`test/test_market_intelligence.py:76`, from the SDK's public Testnet network
+identifier (the protocol uses the name "network passphrase"). It is not a
+password, wallet seed, API key, or authentication credential. SHA-256 is used
+to fingerprint public market/ledger evidence bytes, not to store passwords.
+The public reader now restricts endpoints and rejects unexpected
+credential-like fields before recording fingerprints. The network identity
+response is checked by equality and no longer hashed; only validation status
+and response size are recorded. Evidence fingerprints on market records are
+unchanged. Do not use this fingerprint routine to derive or store secrets.
+The CodeQL alert is a false positive for password hashing; confirm its
+resolution on the exact release scan and retain this audit explanation.

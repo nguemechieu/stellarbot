@@ -1,4 +1,4 @@
-# Release candidate 1.1.0rc1
+# Release candidate 1.1.0rc2
 
 | Feature | State |
 |---|---|
@@ -6,9 +6,9 @@
 | Desktop public account monitoring | Automated local GUI and mocked Horizon observations; physical Windows/Linux and real network evidence pending |
 | Network-scoped Stellar public addresses | Validated checksum; Testnet default, Mainnet observation only |
 | Balances and trustline state | Issuer / pool-aware decimal validation; not spendability evidence |
-| Original SmartBot controls | Restored for read-only MACD/RSI research; no verified live signing or execution |
-| Manual transfers and trustline changes | Existing controls preserved but disabled pending verification |
-| Wallet creation / signing / recovery | Blocked pending independent security design and Testnet proof |
+| Original SmartBot controls | Research default; optional explicitly authorized, bounded direct Classic conversions; local synthetic lifecycle tests pass, actual Testnet settlement still unverified |
+| Manual transfer, trustline, liquidity, limit offer operations | Trustline/liquidity/limit offer preparation and exact clock-bound local or external signing; transfer remains read-only; actual financial settlement acceptance pending |
+| Wallet creation / signing / recovery | Optional 15-minute local signing session, external wallet remains supported; wallet creation/recovery and independent security proof pending |
 | Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
 | Desktop paper research workspace | Implemented, actual GUI entrypoint tested offscreen; physical device and real dataset validation pending |
 | Horizon historical import | Actual Mainnet network and ledger bounds, 48 hourly XLM/USDC candles with zero missing buckets verified; licensing and independent data integrity review still pending |
@@ -31,3 +31,35 @@ The final application must be capable of reliable, wallet-authorized live Stella
 The existing Login, Home, Dashboard, sixteen original frames, Preferences, Help and About are modernized in place. Dummy trades/metrics, duplicate ledger placeholders, and duplicate child-chart add/remove controls have been retired. Account and public history views now consume session-scoped Horizon observations; public Mainnet check of the USDC issuer account on Dec 28 02:07 UTC returned 2 balances, 50 transactions, 50 effects, 1 offer, 50 payments, 50 trades, 25 ledgers and 100 market assets; the account had zero liquidity-pool shares. Pool valuation is a proportional reserve estimate, not executable proceeds or P/L. Financial controls are clearly labeled as review; signed transaction execution, wallet creation/recovery, trustline mutation and actual settlement remain separate release blockers.
 
 An independent read-only Mainnet XLM/USDC probe also verified the exact order-book base and issued counter, 20 observed bid levels and 20 ask levels, and a complete 48-hour one-hour candle window. No wallet signing or financial submission was involved.
+
+
+## Candidate build and production promotion
+
+1. Review the dev-targeted pull request, wait for all Windows/Linux Python
+   3.11–3.13 tests, both coverage gates, dependency audit, Docker smoke and
+   clean installed-wheel acceptance. CodeQL must have no unresolved actionable
+   High/Critical issue; documented false positives require trace review.
+2. After reviewed promotion into master, run **Verify Windows and Linux
+   release candidates (no publish)** on the exact candidate commit. It repeats
+   tests, both coverage gates, dependency audit, wheel/sdist builds and clean
+   installation. Its artifacts include a release manifest identifying source
+   commit, version, build runtime/platform and SHA-256 of each distribution.
+   CI artifacts likewise include the manifest. Do not publish a package from
+   an unreviewed source or an artifact with a mismatched checksum.
+3. Conduct physical device checks of login, actual order-book/trade history,
+   balance freshness, keyboard access, and visible activity panes. The current
+   automated GUI smoke tests are offscreen, not a substitute for physical QA.
+4. For a financially enabled build, run a controlled Testnet lifecycle
+   including wallet authorization, strict direct conversions, receipt and
+   holdings reconciliation, stop, expiry, failed and uncertain submissions and
+   restart recovery. Keep Mainnet flags disabled until independent security and
+   compliance decisions. Testnet and Mainnet signing are entirely separate.
+5. Owner approves promotion and public distribution after evidence review.
+   The candidate workflow never publishes to a package registry or creates a
+   release automatically. Do not change the release version or promote to
+   stable solely on mocked or offline tests. A tested public-monitoring
+   candidate is not a verified live trading release.
+
+The repository still requires independent security review and credential
+rotation/recovery assessment for any historically exposed keys. No new
+financial transaction is required to test the order-book fix.

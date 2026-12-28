@@ -161,6 +161,9 @@ def recent_trades(network, base, quote, *, limit=TRADE_LIMIT, getter=None, cance
     pair = _pair_params(base_id,quote_id)
     params = {**pair, "limit":limit, "order":"desc"}
     session = requests.Session() if getter is None else None
+    if session is not None:
+        # Read current public ledger metadata rather than intermediary cache.
+        session.headers.update({"Cache-Control":"no-cache","Pragma":"no-cache"})
     reader = _HorizonReader(network, getter or session.get, cancelled)
     try:
         before = reader.bounds()["latest"]
@@ -177,6 +180,19 @@ def recent_trades(network, base, quote, *, limit=TRADE_LIMIT, getter=None, cance
         rows = _records(body)
         if len(rows) > limit:
             raise MarketDataError("Recent trade sample exceeded requested limit.")
+        # A trade endpoint replica may be one ledger ahead of the root
+        # metadata. Refresh the independently verified ledger bound once.
+        # Duplicate/out-of-order/future rows still fail below.
+        if rows and isinstance(rows[0],dict):
+            newest=_timestamp(rows[0].get("ledger_close_time"))
+            if newest>after["closed_at"] and newest<=observed+5:
+                refreshed=reader.bounds()["latest"]
+                observed=now()
+                if (refreshed["sequence"]<after["sequence"] or refreshed["closed_at"]<after["closed_at"]
+                        or not -5<=observed-refreshed["closed_at"]<=MAX_LEDGER_AGE
+                        or newest>refreshed["closed_at"]):
+                    raise MarketDataError("Recent trade ledger evidence has not caught up.")
+                after=refreshed
         seen, prints = set(), []
         previous = after["closed_at"]
         with localcontext(Context(prec=48)):
