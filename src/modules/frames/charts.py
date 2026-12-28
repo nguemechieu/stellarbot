@@ -4,6 +4,7 @@ from stellarbot_app.market_labels import pair_key, pair_label, pair_labels, pair
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtWidgets import QFrame,QVBoxLayout,QHBoxLayout
 from src.modules.frames.bar_chart import BarChart
+from src.modules.frames.orderbook_frame import OrderBookFrame
 from src.modules.frames.candles_stick_chart import DexTradingChart
 from src.modules.frames.heikin_ashi import HeikinAshi
 from src.modules.frames.line_chart import LineChart
@@ -21,10 +22,12 @@ class Charts(QFrame):
         self._evidence={}
         self._pair_labels={}
         layout=style_layout(self)
-        header(layout,"DEX charts","Five chart types · synchronized, completed candles for exact Stellar assets.")
+        header(layout,"DEX terminal","Market research, depth and wallet-authorized limit orders.")
         toolbar=QHBoxLayout()
         self.assets_combobox1=QtWidgets.QComboBox()
         self.assets_combobox2=QtWidgets.QComboBox()
+        self.assets_combobox1.setMinimumContentsLength(6)
+        self.assets_combobox2.setMinimumContentsLength(8)
         self.chart_type_combobox=QtWidgets.QComboBox()
         self.chart_type_combobox.addItems(["candle","line","bar","renko","heikin-ashi"])
         self.chart_type_combobox.currentTextChanged.connect(self.update_chart_type)
@@ -38,24 +41,86 @@ class Charts(QFrame):
         self.notebook=QtWidgets.QTabWidget()
         self.notebook.setTabsClosable(True)
         self.notebook.tabCloseRequested.connect(self.remove_chart_index)
-        layout.addWidget(self.notebook,1)
+        stats=QHBoxLayout()
+        self.market_metric=label("Market —","workspaceChip")
+        self.close_metric=label("Last completed close —","workspaceChip")
+        self.change_metric=label("Window change —","workspaceChip")
+        for metric in (self.market_metric,self.close_metric,self.change_metric):
+            stats.addWidget(metric,1)
+        layout.addLayout(stats)
+        self.depth=OrderBookFrame(self,controller,embedded=True)
+        self.splitter=QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        self.splitter.addWidget(self.notebook)
+        self.splitter.addWidget(self.depth)
+        self.splitter.setStretchFactor(0,3)
+        self.splitter.setStretchFactor(1,2)
+        self.splitter.setCollapsible(0,False)
+        self.depth_toggle=secondary("Hide depth",self._toggle_depth)
+        toolbar.addWidget(self.depth_toggle)
+        layout.addWidget(self.splitter,1)
+        self.notebook.currentChanged.connect(self._active_market)
         self.status_label=label("Select an issuer-qualified market","workspaceStatus")
         layout.addWidget(self.status_label)
         self.load_assets_from_smartbot()
+        self.assets_combobox1.currentIndexChanged.connect(self._load_quotes)
         self.add_chart()
+        self._active_market()
+
+    def _toggle_depth(self):
+        hidden=self.depth.isHidden()
+        self.depth.setVisible(hidden)
+        self.depth_toggle.setText("Hide depth" if hidden else "Show depth")
+        if hidden:
+            self.depth._fetch_orderbook()
+
+    def _active_market(self,*_):
+        tab=self.notebook.currentWidget()
+        pair=tab.pair if tab is not None else None
+        self.depth.set_market(pair)
+        self.market_metric.setText(self._pair_labels.get(pair_key(pair),pair_label(pair)) if pair else "Market —")
+        self.market_metric.setToolTip(pair_tooltip(pair) if pair else "")
+        self._update_metrics()
+
+    def _update_metrics(self):
+        tab=self.notebook.currentWidget()
+        evidence=self._evidence.get(tab.pair_key) if tab is not None else None
+        self.close_metric.setText("Last completed close —")
+        self.change_metric.setText("Window change —")
+        if evidence is not None and not evidence.empty:
+            first=float(evidence["Open"].iloc[0])
+            last=float(evidence["Close"].iloc[-1])
+            if first>0:
+                self.close_metric.setText(f"Last completed close {last:.8g}")
+                self.change_metric.setText(f"{len(evidence)} candles · {(last/first-1)*100:+.2f}%")
 
     def load_assets_from_smartbot(self):
+        self.assets_combobox1.blockSignals(True)
         self.assets_combobox1.clear()
+        self._pairs=tuple(self.bot._create_trading_pairs())
+        self._pair_labels=pair_labels(self._pairs)
+        bases={}
+        for base,_ in self._pairs:
+            bases.setdefault(base.code,[])
+            if base not in bases[base.code]:
+                bases[base.code].append(base)
+        for code,assets in bases.items():
+            for index,base in enumerate(assets,1):
+                text=code if len(assets)==1 else f"{code} · {index}"
+                self.assets_combobox1.addItem(text,base)
+                self.assets_combobox1.setItemData(self.assets_combobox1.count()-1,base.issuer or "native XLM",QtCore.Qt.ItemDataRole.ToolTipRole)
+        self.assets_combobox1.blockSignals(False)
+        self._load_quotes()
+
+    def _load_quotes(self,*_):
         self.assets_combobox2.clear()
-        pairs=self.bot._create_trading_pairs()
-        self._pair_labels=pair_labels(pairs)
-        if pairs:
-            self.assets_combobox1.addItem(pairs[0][0].code,pairs[0][0])
-            for pair in pairs:
-                base,quote=pair
-                display=self._pair_labels[pair_key(pair)].split('/',1)[1]
-                self.assets_combobox2.addItem(display,quote)
-                self.assets_combobox2.setItemData(self.assets_combobox2.count()-1,pair_tooltip(pair),QtCore.Qt.ItemDataRole.ToolTipRole)
+        selected=self.assets_combobox1.currentData()
+        for pair in self._pairs:
+            base,quote=pair
+            if base!=selected:
+                continue
+            display=self._pair_labels[pair_key(pair)].split('/',1)[1]
+            self.assets_combobox2.addItem(display,quote)
+            self.assets_combobox2.setItemData(self.assets_combobox2.count()-1,pair_tooltip(pair),QtCore.Qt.ItemDataRole.ToolTipRole)
 
     @staticmethod
     def key(pair):
@@ -89,7 +154,7 @@ class Charts(QFrame):
         tab=QtWidgets.QWidget()
         body=QVBoxLayout(tab)
         body.setContentsMargins(0,0,0,0)
-        tab.pair_key,tab.kind=key,kind
+        tab.pair_key,tab.kind,tab.pair=key,kind,pair
         cls=self.available_charts[kind]
         if kind=="candle":
             view=cls(tab,self.controller,pair=pair)
@@ -112,6 +177,7 @@ class Charts(QFrame):
         if evidence.empty:
             evidence=pd.DataFrame(columns=["Date","Open","High","Low","Close","Volume"])
         self._evidence[key]=evidence
+        self._update_metrics()
         for i in range(self.notebook.count()):
             tab=self.notebook.widget(i)
             if tab.pair_key==key and tab.kind!="candle":
