@@ -8,6 +8,7 @@
 | Legacy automation, manual transfers and trustline changes | Blocked; not safe to release |
 | Wallet creation / signing / recovery | Blocked pending independent security design and Testnet proof |
 | Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
+| Desktop paper research workspace | Implemented, actual GUI entrypoint tested offscreen; physical device and real dataset validation pending |
 | Other existing indicators and research tools | Preserved legacy source; not shipped until individually validated |
 | Packaging and deployment | Wheel and source distribution; CI Linux and Windows matrix, Docker offscreen smoke. No publish or deploy |
 | Credentials | Potential historical exposure. Rotation and history review required by owner |

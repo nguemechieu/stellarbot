@@ -29,7 +29,7 @@ The smoke test opens and closes the GUI without internet or financial operations
 
 ## Offline paper research
 
-Run `stellarbot research --help` to evaluate a local issuer-qualified candle dataset with funded-only, next-candle-open simulated execution. The [research guide](docs/RESEARCH.md) describes the dataset schema, exact accounting and risk controls, and the [architecture guide](docs/ARCHITECTURE.md) documents the supported entrypoints and validation pipeline.
+Select **Open Paper Research** on the desktop to load a local dataset, set the cutoff and risk parameters, run/cancel the experiment, review equity and drawdown, and export the full report. You can also run `stellarbot research --help` to evaluate a local issuer-qualified candle dataset with funded-only, next-candle-open simulated execution. The [research guide](docs/RESEARCH.md) describes the dataset schema, exact accounting and risk controls, and the [architecture guide](docs/ARCHITECTURE.md) documents the supported entrypoints and validation pipeline.
 
 ## Release gate
 

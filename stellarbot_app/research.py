@@ -5,6 +5,7 @@ from decimal import Decimal, Context, ROUND_DOWN, ROUND_UP, localcontext
 import hashlib
 import json
 import re
+import stat
 from pathlib import Path
 
 from stellarbot_app.public_account import valid_account, HORIZON
@@ -20,6 +21,14 @@ NUMBER = re.compile(r"(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,12})?\Z")
 
 class ResearchError(ValueError):
     """Safe, actionable failure before simulation."""
+
+
+class ResearchCancelled(ResearchError):
+    """A cooperative cancellation; discard partial results."""
+
+def _check_cancel(cancelled):
+    if cancelled is not None and cancelled():
+        raise ResearchCancelled("Research cancelled.")
 
 
 def _number(value, name, *, positive=False, places=12):
@@ -65,17 +74,29 @@ class Dataset:
     as_of: int
 
 
-def read_dataset(path):
-    # Only read a bounded local file; never accept a URL or retrieve data implicitly.
+def read_dataset(path, *, cancelled=None):
+    # Only read a bounded local regular file, checking cancellation between chunks.
+    _check_cancel(cancelled)
     try:
-        with Path(path).open("rb") as file:
-            raw = file.read(MAX_BYTES + 1)
-    except OSError:
+        path = Path(path)
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise ResearchError("Select a regular local dataset file.")
+        chunks, total = [], 0
+        with path.open("rb") as file:
+            while True:
+                _check_cancel(cancelled)
+                chunk = file.read(min(65536, MAX_BYTES + 1 - total))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if total > MAX_BYTES:
+                    raise ResearchError("Dataset exceeds the 16 MiB limit.")
+    except (OSError, TypeError, ValueError) as exc:
+        if isinstance(exc, ResearchError):
+            raise
         raise ResearchError("Cannot read the local dataset.") from None
-    if len(raw) > MAX_BYTES:
-        raise ResearchError("Dataset exceeds the 16 MiB limit.")
-    return raw
-
+    return b"".join(chunks)
 
 def _unique_json(pairs):
     result = {}
@@ -86,7 +107,8 @@ def _unique_json(pairs):
     return result
 
 
-def parse_dataset(raw, as_of):
+def parse_dataset(raw, as_of, *, cancelled=None):
+    _check_cancel(cancelled)
     if not isinstance(raw, bytes) or len(raw) > MAX_BYTES:
         raise ResearchError("Dataset must be bounded JSON bytes.")
     if type(as_of) is not int or not 0 < as_of <= 253402300799:
@@ -116,7 +138,9 @@ def parse_dataset(raw, as_of):
         raise ResearchError("Dataset requires 35 to 50,000 completed candles.")
     previous = None
     candles = []
-    for row in rows:
+    for index, row in enumerate(rows):
+        if index % 128 == 0:
+            _check_cancel(cancelled)
         if not isinstance(row, dict) or set(row) != {"open_time", "open", "high", "low", "close", "volume"}:
             raise ResearchError("Each candle requires open_time, OHLC and base volume.")
         start = row["open_time"]
@@ -220,7 +244,7 @@ def _text(value):
     return format(value, "f")
 
 
-def _simulate(dataset, config, strategy):
+def _simulate(dataset, config, strategy, *, cancelled=None):
     initial, fee_rate, slip, exposure, drawdown_limit, participation = config.values()
     cash, position, fees, peak, max_drawdown = initial, ZERO, ZERO, initial, ZERO
     pending = None
@@ -228,6 +252,8 @@ def _simulate(dataset, config, strategy):
     fills, curve, risk_events = [], [], []
     signals, blocked = 0, 0
     for i, candle in enumerate(dataset.candles):
+        if i % 128 == 0:
+            _check_cancel(cancelled)
         if pending is not None:
             side, signal_time = pending
             pending = None
@@ -301,20 +327,21 @@ def _simulate(dataset, config, strategy):
     }
 
 
-def run_research(raw, as_of, config=None):
+def run_research(raw, as_of, config=None, *, cancelled=None):
     """Return deterministic report for the exact supplied data and configuration."""
     config = config or ResearchConfig()
     if not isinstance(config, ResearchConfig):
         raise ResearchError("Invalid research configuration.")
     # Local decimal context avoids caller-dependent precision and rounding.
     with localcontext(Context(prec=48)):
-        dataset = parse_dataset(raw, as_of)
+        dataset = parse_dataset(raw, as_of, cancelled=cancelled)
         settings = asdict(config)
         config_hash = hashlib.sha256(json.dumps(
             {"strategy": STRATEGY, "config": settings, "as_of": as_of},
             sort_keys=True, separators=(",", ":")
         ).encode()).hexdigest()
-        report = _simulate(dataset, config, MacdRsi())
+        report = _simulate(dataset, config, MacdRsi(), cancelled=cancelled)
+        _check_cancel(cancelled)
         return {
             "mode": "offline_paper_research", "strategy": STRATEGY,
             "dataset_sha256": dataset.sha256, "configuration_sha256": config_hash,
