@@ -4,7 +4,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends libegl1 libgl1 
 WORKDIR /app
 COPY pyproject.toml README.md SECURITY.md LICENSE MANIFEST.in stellarbot.py ./
 COPY stellarbot_app/ stellarbot_app/
+COPY src/modules/frames/ src/modules/frames/
+COPY src/modules/engine/ src/modules/engine/
 RUN python -m pip install --no-cache-dir .
 RUN useradd --create-home appuser
 USER appuser
 CMD ["stellarbot", "--smoke-test"]
+

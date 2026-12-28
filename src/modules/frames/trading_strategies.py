@@ -7,14 +7,14 @@ class TradingStrategies(QtWidgets.QWidget):
         self.controller = controller
 
         # Layout for the widget
-        layout = QtWidgets.QVBoxLayout()
+        layout = QtWidgets.QVBoxLayout(self)
 
         # Create the trading strategies section
         self.create_widgets(layout)
 
     def create_widgets(self, layout):
         """Create and arrange widgets for the trading strategies section."""
-        active_strategies_frame = self.create_frame("#D3D3D3", "Active Strategies")
+        active_strategies_frame = self.create_frame("#D3D3D3", "Example Strategies — not deployed")
         layout.addWidget(active_strategies_frame)
 
         # Active Strategies Headers
@@ -45,7 +45,7 @@ class TradingStrategies(QtWidgets.QWidget):
             y_position += 30
 
         # Performance section
-        performance_frame = self.create_frame("#C8C8C8", "Performance of Strategies")
+        performance_frame = self.create_frame("#C8C8C8", "Illustrative performance — not actual results")
         layout.addWidget(performance_frame)
 
         # Performance Headers
@@ -92,3 +92,4 @@ class TradingStrategies(QtWidgets.QWidget):
 
 
         return frame
+

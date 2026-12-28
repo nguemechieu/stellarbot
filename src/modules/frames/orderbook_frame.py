@@ -20,7 +20,7 @@ class OrderBookFrame(QFrame):
 
         # Default pair: XLM/USDC
         self.selling_asset = Asset.native()
-        self.buying_asset = Asset("USDC", "GDMTVHLWJTHSUDMZVVMXXH6VJHA2ZV3HNG5LYNAZ6RTWB7GISM6PGTUV")
+        self.buying_asset = getattr(self.bot, "buying", None)
 
         self.orderbook_data = {}
         self._init_ui()
@@ -87,30 +87,19 @@ class OrderBookFrame(QFrame):
     # 📈 LOAD MARKET PAIRS
     # ------------------------------------------------------------------
     def _load_pairs(self):
-        """Populate selector with assets from account + common pairs."""
+        """Only exact network-qualified assets from the connected account."""
         self.pair_selector.clear()
-        self.pair_selector.addItem("XLM/USDC")
-        self.pair_selector.addItem("XLM/EURT")
-        self.pair_selector.addItem("XLM/BTC")
-        self.pair_selector.addItem("USDC/USDT")
+        for base, quote in self.bot._create_trading_pairs():
+            self.pair_selector.addItem(f"{base.code}/{quote.code}:{quote.issuer}", (base, quote))
+        if self.pair_selector.count():
+            self.selling_asset, self.buying_asset = self.pair_selector.currentData()
         self.pair_selector.currentIndexChanged.connect(self._on_pair_changed)
 
     def _on_pair_changed(self):
-        """Update selected pair and fetch new orderbook."""
-        text = self.pair_selector.currentText()
-        try:
-            base, quote = text.split("/")
-            if base == "XLM":
-                self.selling_asset = Asset.native()
-            else:
-                self.selling_asset = Asset(base, "GDMTVHLWJTHSUDMZVVMXXH6VJHA2ZV3HNG5LYNAZ6RTWB7GISM6PGTUV")
-
-            self.buying_asset = (
-                Asset.native() if quote == "XLM" else Asset(quote, "GDMTVHLWJTHSUDMZVVMXXH6VJHA2ZV3HNG5LYNAZ6RTWB7GISM6PGTUV")
-            )
+        pair = self.pair_selector.currentData()
+        if pair:
+            self.selling_asset, self.buying_asset = pair
             self._fetch_orderbook()
-        except Exception as e:
-            self._set_status(f"Error selecting pair: {e}")
 
     # ------------------------------------------------------------------
     # 🧾 FETCH ORDERBOOK
@@ -118,6 +107,9 @@ class OrderBookFrame(QFrame):
     def _fetch_orderbook(self):
         """Fetch orderbook from Horizon and update tables."""
         try:
+            if self.buying_asset is None:
+                self._set_status("No issuer-qualified market selected.")
+                return
             self._set_status("⏳ Fetching orderbook...")
             data = self.server.orderbook(selling=self.selling_asset, buying=self.buying_asset).limit(20).call()
             self.orderbook_data = data
@@ -197,3 +189,4 @@ class OrderBookFrame(QFrame):
     # ------------------------------------------------------------------
     def _set_status(self, text):
         self.status_label.setText(text)
+

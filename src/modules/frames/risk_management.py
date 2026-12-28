@@ -22,7 +22,7 @@ class RiskManagement(QFrame):
         risk_management_frame.setFixedHeight(200)
         layout.addWidget(risk_management_frame)
         risk_management_layout = QtWidgets.QVBoxLayout(risk_management_frame)
-        risk_management_label = QtWidgets.QLabel("Risk Management", self)
+        risk_management_label = QtWidgets.QLabel("Risk Management — example settings, not enforced", self)
         risk_management_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #003366;")
         risk_management_layout.addWidget(risk_management_label, alignment=QtCore.Qt.AlignCenter)
 
@@ -51,7 +51,7 @@ class RiskManagement(QFrame):
         layout.addWidget(risk_metrics_frame)
 
         risk_metrics_layout = QtWidgets.QVBoxLayout(risk_metrics_frame)
-        risk_metrics_label = QtWidgets.QLabel("Risk Metrics", self)
+        risk_metrics_label = QtWidgets.QLabel("Risk Metrics — examples only", self)
         risk_metrics_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #003366;")
         risk_metrics_layout.addWidget(risk_metrics_label, alignment=QtCore.Qt.AlignCenter)
 
@@ -71,3 +71,4 @@ class RiskManagement(QFrame):
             entry.setReadOnly(True)
             metrics_row_layout.addWidget(entry)
             risk_metrics_layout.addLayout(metrics_row_layout)
+

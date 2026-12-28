@@ -96,6 +96,7 @@ class Dashboard(QFrame):
         self._init_ui()
         self._connect_signals()
         self._start_auto_update()
+        self._fetch_updates()
 
     # ------------------------------------------------------------------
     # 🧱 UI Initialization
@@ -134,6 +135,9 @@ class Dashboard(QFrame):
         self.stats_group = self._create_stats_panel()
         self.chart_group = self._create_chart_panel()
 
+        for group in (self.qr_group, self.msg_group, self.stats_group):
+            group.setContentsMargins(10, 24, 10, 10)
+            group.setStyleSheet(group.styleSheet() + "QGroupBox { margin-top: 22px; } QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 2px 8px; }")
         grid.addWidget(self.qr_group, 2, 0)
         grid.addWidget(self.msg_group, 2, 1)
         grid.addWidget(self.stats_group, 2, 2)
@@ -154,7 +158,7 @@ class Dashboard(QFrame):
         qr_label = QLabel()
         qr_label.setPixmap(self._generate_qr_pixmap(data))
         qr_label.setAlignment(QtCore.Qt.AlignCenter)
-        text = QLabel("📲 Scan to send funds")
+        text = QLabel(f"Public address · {self.controller.network}\nVerify recipient and network before sending")
         text.setAlignment(QtCore.Qt.AlignCenter)
         layout.addWidget(qr_label)
         layout.addWidget(text)
@@ -166,7 +170,7 @@ class Dashboard(QFrame):
         group.setStyleSheet(
             f"font-size:15px; font-weight:600; background-color:{self.style.panel_bg}; color:white; border-radius:8px;"
         )
-        layout = QVBoxLayout(spacing=4)
+        layout = QVBoxLayout()
         self.lbl_status = QLabel("Status: STOPPED")
         self.lbl_info = QLabel("Info: —")
         self.lbl_message = QLabel("Message: —")
@@ -188,10 +192,10 @@ class Dashboard(QFrame):
     def _create_stats_panel(self) -> QGroupBox:
         group = QGroupBox("Performance Metrics")
         group.setStyleSheet("font-size:15px; font-weight:600; background-color:#1B5E20; color:white; border-radius:8px;")
-        layout = QVBoxLayout(spacing=4)
+        layout = QVBoxLayout()
         self.stats_labels = {}
         for stat in ["Total Trades", "Profit (USD)", "Win Rate (%)"]:
-            lbl = QLabel(f"{stat}: 0")
+            lbl = QLabel(f"{stat}: Not available")
             lbl.setStyleSheet("font-size:13px; padding:3px;")
             layout.addWidget(lbl)
             self.stats_labels[stat] = lbl
@@ -205,8 +209,11 @@ class Dashboard(QFrame):
         chart = QtCharts.QChart()
         chart.addSeries(self.performance_series)
         chart.createDefaultAxes()
-        chart.axisX(self.performance_series).setTitleText("Updates")
-        chart.axisY(self.performance_series).setTitleText("Profit (USD)")
+        for orientation, title in ((QtCore.Qt.Horizontal, "Updates"), (QtCore.Qt.Vertical, "Profit (USD)")):
+            for axis in chart.axes(orientation, self.performance_series):
+                axis.setTitleText(title)
+                axis.setLabelsColor(QtGui.QColor("#B0BEC5"))
+                axis.setTitleBrush(QtGui.QBrush(QtGui.QColor("#B0BEC5")))
         chart.setBackgroundBrush(QtGui.QColor("#0D1117"))
         chart.setTitleBrush(QtGui.QBrush(QtGui.QColor("#BBDEFB")))
         chart.legend().hide()
@@ -218,8 +225,8 @@ class Dashboard(QFrame):
         return group
 
     def _create_controls(self) -> QHBoxLayout:
-        layout = QHBoxLayout(spacing=10)
-        self.btn_start = QPushButton("▶ Start Bot")
+        layout = QHBoxLayout()
+        self.btn_start = QPushButton("▶ Start Bot (research)")
         self.btn_stop = QPushButton("⏹ Stop Bot")
         _apply_button_style(self.btn_start, self.style.accent_green)
         _apply_button_style(self.btn_stop, self.style.accent_red)
@@ -246,47 +253,15 @@ class Dashboard(QFrame):
     def start_bot(self):
         """Start the trading bot in a separate thread."""
         if not self.bot:
-            return self._update_message("⚠️ Bot not initialized", True)
-        if self._bot_thread and self._bot_thread.isRunning():
-            return self._update_message("⚙️ Bot already running")
-
-        # Clean up any previous thread
-        if self._bot_thread:
-            self._bot_thread.quit()
-            self._bot_thread.wait()
-            self._bot_thread = None
-
-        self._bot_thread = QThread(self)
-        self._bot_worker = BotWorker(self.controller)
-        self._bot_worker.moveToThread(self._bot_thread)
-
-        self._bot_thread.started.connect(self._bot_worker.run)
-        self._bot_worker.status.connect(self._on_bot_status)
-        self._bot_worker.error.connect(self._on_bot_error)
-        self._bot_worker.finished.connect(self._bot_thread.quit)
-        self._bot_worker.finished.connect(self._bot_worker.deleteLater)
-        self._bot_thread.finished.connect(self._bot_thread.deleteLater)
-        self._bot_worker.finished.connect(lambda: self._set_button_state(False))
-
-        self._set_button_state(True)
-        self.progress_bar.setVisible(True)
-        self._bot_thread.start()
-        self._update_message("🚀 Bot thread launched")
+            return self._update_message("Bot not initialized", True)
+        try:
+            self.controller.start_bot()
+        except RuntimeError:
+            self._update_message("Bot cannot start until account data is available.", True)
+        self._set_button_state(self.bot.running)
 
     def stop_bot(self):
-        """Stop bot execution gracefully."""
-        if self._bot_worker and self._bot_worker.running:
-            self._bot_worker.running = False
-            if hasattr(self.bot, "stop"):
-                try:
-                    self.bot.stop()
-                    self._update_message("🛑 Bot stopped.")
-                except Exception as e:
-                    self._update_message(f"Error stopping bot: {e}", True)
-
-        if self._bot_thread and self._bot_thread.isRunning():
-            self._bot_thread.quit()
-            self._bot_thread.wait(2000)
+        self.controller.stop_bot()
         self._set_button_state(False)
         self.progress_bar.setVisible(False)
 
@@ -294,7 +269,8 @@ class Dashboard(QFrame):
     # 🔄 Updates & Chart
     # ------------------------------------------------------------------
     def _fetch_updates(self):
-        msg = getattr(self.controller, "server_msg", {}) or {}
+        msg = dict(getattr(self.controller, "server_msg", {}) or {})
+        self._set_button_state(bool(self.bot and self.bot.running))
         msg["time"] = self._now()
         self.update_signal.emit(msg)
 
@@ -311,8 +287,9 @@ class Dashboard(QFrame):
                 self.stats_labels[stat].setText(f"{stat}: {value}")
 
         # Update chart
-        profit = stats.get("Profit (USD)", 0)
-        self._update_chart(float(profit))
+        profit = stats.get("Profit (USD)")
+        if profit is not None:
+            self._update_chart(float(profit))
 
     def _update_chart(self, value: float):
         """Append live profit to chart."""
@@ -348,14 +325,23 @@ class Dashboard(QFrame):
     @staticmethod
     def _generate_qr_pixmap(data: str) -> QtGui.QPixmap:
         qr = QRCode(version=1, box_size=8, border=2)
-        qr.add_data(data or "Unknown")
+        qr.add_data(data)
         qr.make(fit=True)
-        buf = BytesIO()
-        qr.make_image(fill_color="black", back_color="white").save(buf, format="PNG")
-        pix = QtGui.QPixmap()
-        pix.loadFromData(buf.getvalue())
-        return pix.scaled(150, 150, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
+        matrix = qr.get_matrix()
+        size = len(matrix)
+        pix = QtGui.QPixmap(size * 5, size * 5)
+        pix.fill(QtGui.QColor("white"))
+        painter = QtGui.QPainter(pix)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(QtGui.QColor("black"))
+        for y, row in enumerate(matrix):
+            for x, dark in enumerate(row):
+                if dark:
+                    painter.drawRect(x * 5, y * 5, 5, 5)
+        painter.end()
+        return pix.scaled(150, 150, QtCore.Qt.KeepAspectRatio, QtCore.Qt.FastTransformation)
 
     @staticmethod
     def _now() -> str:
         return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+

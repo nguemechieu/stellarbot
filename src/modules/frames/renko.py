@@ -1,8 +1,7 @@
 from PySide6 import QtWidgets
 from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog, QMessageBox
 import pandas as pd
-import mplfinance as mpf
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from src.modules.frames.chart_canvas import MarketCanvas
 
 
 def add_chart():
@@ -29,6 +28,8 @@ class Renko(QtWidgets.QWidget):
         )
         # Ensure the 'Date' column is in datetime format
         self.df = pd.DataFrame(df)
+        if 'Date' not in self.df:
+            self.df['Date'] = pd.Series(dtype='datetime64[ns]')
         self.df['Date'] = pd.to_datetime(self.df['Date'])
         self.df.set_index('Date', inplace=True)
 
@@ -67,30 +68,15 @@ class Renko(QtWidgets.QWidget):
         self.create_renko_chart(layout)
 
     def create_renko_chart(self, layout):
-        """Create and display the Renko chart with adjusted ATR length."""
-        try:
-            # Generate the Renko chart using mplfinance with an adjusted ATR length
-            self.fig, self.ax = mpf.plot(self.df, type='renko', style='charles', title='Renko Chart',
-                                         ylabel='Price', volume=True, renko_params={'atr_length': 14}, returnfig=True)
-
-            # Embed the chart into PyQt5 using FigureCanvas
-            self.canvas = FigureCanvas(self.fig)
+        if self.canvas is None:
+            self.canvas = MarketCanvas(self.df, "renko", self)
             layout.addWidget(self.canvas)
-
-        except ValueError as e:
-            print(f"Error generating chart: {e}")
-            QMessageBox.critical(self, "Error", f"Error generating chart: {e}")
+        else:
+            self.canvas.set_frame(self.df)
 
     def refresh_chart(self):
-        """Refresh the chart with updated data."""
-        print("Refreshing chart with updated data...")
-        self.df['Close'] += 5  # Simulate price change
-        self.create_renko_chart(QVBoxLayout(self))
+        self.create_renko_chart(self.layout())
 
     def save_chart(self):
-        """Save the Renko chart as an image."""
-        options = QFileDialog.Options()
-        file_path, _ = QFileDialog.getSaveFileName(self, "Save Chart", "", "PNG files (*.png);;All Files (*)", options=options)
-        if file_path:
-            self.fig.savefig(file_path)
-            print(f"Chart saved as {file_path}")
+        if self.canvas:
+            self.canvas.save_dialog()

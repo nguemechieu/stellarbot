@@ -9,7 +9,7 @@ class OrdersHistory(QFrame):
         self.controller = controller
 
         # Main layout for the widget
-        layout = QVBoxLayout()
+        layout = QVBoxLayout(self)
 
         # Create the order history section
         self.create_widgets(layout)
@@ -24,7 +24,7 @@ class OrdersHistory(QFrame):
         order_layout = QVBoxLayout(order_history_frame)
 
         # Section Title
-        order_history_label = QLabel("Order History", self)
+        order_history_label = QLabel("Order History — examples only; live records not loaded", self)
         order_layout.addWidget(order_history_label)
 
         # Create headers for the order table
@@ -59,3 +59,4 @@ class OrdersHistory(QFrame):
             order_layout.addLayout(row_layout)
             order_layout.addSpacing(10)
             order_history_frame.setLayout(order_layout)
+

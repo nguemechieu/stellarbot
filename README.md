@@ -1,40 +1,171 @@
+<p align="center">
+  <img src="docs/assets/stellarbot.svg" alt="StellarBot orbital market-signal logo" width="96" height="96">
+</p>
+
 # StellarBot
 
-StellarBot is a Python desktop project for Stellar account monitoring and trading research. This **1.1.0rc1 development candidate** is intentionally read-only while the old execution paths are audited. No live trading, payment, trustline change, wallet generation or automated signing is available. Offline paper research produces clearly labeled hypothetical fills only.
+**A desktop trading workstation for the Stellar network.**
 
-## Run the reviewed account monitor
+StellarBot brings public account monitoring, issuer-qualified market data and reproducible strategy research into one Python desktop application. Its goal is reliable, wallet-authorized live trading on Stellar, with explicit execution controls and verifiable on-chain settlement.
 
-Use Python 3.11–3.13 (CI validates the listed matrix; see Actions for actual results).
+[Getting started](#getting-started) · [Current features](#current-features) · [Market data and research](#market-data-and-research) · [Live trading roadmap](#live-trading-roadmap) · [Security](SECURITY.md) · [CI](https://github.com/nguemechieu/stellarbot/actions)
+
+> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live orders, move funds, create wallets, change trustlines, or sign transactions. Mainnet access provides public observations, not live execution. The original transaction controls are preserved, but live submission remains disabled pending verification. Do not run older exposed-key builds with real funds.
+
+## Current features
+
+| Capability | Status |
+| --- | --- |
+| Original Login, Home, Dashboard and 16 workspace tabs | Restored; public account session, Testnet default |
+| Stellar Testnet and Mainnet account monitoring | Available through the original workspace or optional monitor |
+| Asset balances and trustline inspection | Available; exact issuer and liquidity-pool identity, not just token symbol |
+| Historical market data | Available through the read-only Horizon importer |
+| Strategy backtesting | Available; deterministic MACD/RSI funded-spot simulation |
+| Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
+| Desktop research workspace | Available; input validation, cancellable runs, equity and drawdown charts, fill history and JSON export |
+| Live executable quotes, order placement, signing and settlement | Development roadmap; not yet enabled |
+| Automated live strategies | Development roadmap; not yet enabled |
+
+### Verified evidence
+
+- A read-only Mainnet XLM/USDC historical import covered 48 of 48 hourly candles from December 26 to December 28, 2026 UTC, with zero missing buckets and verified Horizon network/ledger bounds. See [market data evidence](docs/MARKET_DATA.md).
+- Automated tests exercise the supported application on Windows and Linux across Python 3.11, 3.12 and 3.13, including an 80% minimum coverage gate, clean-wheel installation and GUI smoke tests. See the [current CI results](https://github.com/nguemechieu/stellarbot/actions/workflows/python-app.yml) for the exact revision; passing tests are not on-chain trading evidence.
+
+## Getting started
+
+### Requirements
+
+- Python 3.11–3.13 and Git.
+- Windows or Linux (automated CI matrix); macOS is not independently validated.
+- An internet connection for Horizon account observations and data acquisition. Offline research and the smoke test do not require live financial access.
+- No private key, API credential or wallet seed is required for public-account login. The original masked key field permits optional local matching only; it is cleared immediately and never saved or sent to a provider.
+
+On Ubuntu or Debian, install the Qt runtime libraries if needed:
 
 ```bash
+sudo apt-get update
+sudo apt-get install -y libegl1 libgl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libxkbcommon0
+```
+
+### Install from source
+
+The following commands deliberately select the development branch. For a reviewed release, use a separately approved release artifact or the reviewed commit instead.
+
+```bash
+git clone --branch dev https://github.com/nguemechieu/stellarbot.git
+cd stellarbot
 python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS / Linux: source .venv/bin/activate
+```
+
+Activate the environment:
+
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+```
+
+```bash
+# Linux/macOS shell
+source .venv/bin/activate
+```
+
+Install and launch:
+
+```bash
 python -m pip install --upgrade pip "setuptools>=84.1,<90"
 python -m pip install .
 stellarbot
 ```
 
-Choose **Testnet** (default) or **Mainnet** (public read-only), enter a valid public Stellar address (G...), then check balances. The monitor shows the issuer or liquidity-pool identity, observed balance, trustline authorization when present, timestamp and last account modification ledger. Observed balances are not proof of spendable funds. No wallet secret is needed. Changing account/network discards previous evidence.
+Run `stellarbot --version` to check the installed version. The command `stellarbot --smoke-test` opens and closes the GUI without contacting the network.
+
+### Log in to the original StellarBot workspace
+
+1. Select **Testnet** or **Mainnet**.
+2. Enter a public Stellar account address beginning with `G`.
+3. Click **Login**. The application checks the selected network and then opens the original Home workspace, Dashboard, and existing tabs. The optional masked key field checks that a key matches the public address locally; it grants no transaction authority.
+4. Use **File → Log out** before switching accounts or networks. Previous account state and the running research process are detached. Run `stellarbot --monitor` for the optional standalone monitor.
+
+An observed balance is not a confirmed spendable balance. Native XLM reserve requirements, liabilities, fees and trustline rules must be checked separately before any future transaction.
+
+## Market data and research
+
+### 1. Acquire historical candles
+
+Use the built-in Horizon importer to acquire completed, contiguous candles for a specific asset pair and save a coverage receipt.
+
+Example using the verified Mainnet USDC issuer and historical observation window above (read-only):
 
 ```bash
-stellarbot --version
-stellarbot --smoke-test
-python -m pip install '.[test]'
-python -m pytest
-python -m build
+stellarbot market-data --network mainnet --base XLM --quote USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN --interval 3600 --start 1798243200 --end 1798416000 --output candles.json --receipt coverage.json
 ```
 
-The smoke test opens and closes the GUI without internet or financial operations. Linux requires the Qt system libraries; CI uses an offscreen backend. The previous `src/` modules remain in the repository for incremental remediation, but are not shipped as supported entrypoints or advertised features. Legacy signing, plaintext export and untrusted pickle loading paths are disabled. Do not run an old executable, import a bundled database, or reuse exposed secrets. See [SECURITY.md](SECURITY.md).
+The importer validates the network passphrase, exact asset identifiers, retained ledger coverage, completed intervals and data integrity. It refuses gaps, invalid records and existing output files. The receipt records the requested scope, provider observation hashes and dataset SHA-256. Use fresh filenames for each download. Historical retention or provider availability may affect future attempts; verify issuer identity and data-use rights independently. See the [market data guide](docs/MARKET_DATA.md).
 
-## Offline paper research
+### 2. Run a paper experiment
 
-Run `stellarbot research --help` to evaluate a local issuer-qualified candle dataset with funded-only, next-candle-open simulated execution. The [research guide](docs/RESEARCH.md) describes the dataset schema, exact accounting and risk controls, and the [architecture guide](docs/ARCHITECTURE.md) documents the supported entrypoints and validation pipeline.
+In the original desktop workspace, select **Tools → Paper Research** (or **Open Paper Research** in the optional monitor), open `candles.json`, set the UTC cutoff to the dataset's exclusive end, configure strategy costs and risk settings, and run the experiment. Review the equity and drawdown curves, hypothetical fills, positions and evidence hashes. Export the full results as JSON.
 
-## Release gate
+Or use the command line:
 
-CI must pass regression tests, dependency audit, packaging checks, and clean-wheel GUI startup. A future trading release additionally requires issuer-qualified instrument selection, completed candles, funded-spot constraints, explicit time-scoped signing, reconciliation and failure recovery, real isolated Testnet evidence and an independent security review. No public release or upload is performed automatically by this draft.
+```bash
+stellarbot research --dataset candles.json --as-of 1798416000 --initial-cash 100 --fee-bps 30 --slippage-bps 20 --max-exposure 0.25 --drawdown-limit 0.10 --volume-participation 0.01
+```
 
-The authoritative repository [LICENSE](LICENSE) is Apache-2.0. The earlier README and metadata disagreed; this candidate follows the checked-in license file.
+Initial cash is denominated in the pair's quote asset. Fees and slippage are assumptions, not live provider quotes. The versioned strategy evaluates completed candles and simulates funded, long-only execution at the next candle's open. It limits exposure and modeled liquidity, preserves costs, and distinguishes no-trade outcomes from break-even trades. A paper result is not proof of a live order, settlement or future profit.
 
-[Source and issues](https://github.com/nguemechieu/stellarbot)
+See the [research guide](docs/RESEARCH.md) for the dataset contract, strategy rules and report interpretation.
+
+## Live trading roadmap
+
+Reliable Mainnet trading is a release requirement, not an advertised capability of this development candidate. The execution pathway must be proven incrementally:
+
+| Stage | Acceptance requirements |
+| --- | --- |
+| Order review | Exact network, issuer, pair, current executable price, quantity, slippage, fees and expiry |
+| Funded-spot preflight | Verified wallet ownership, available balances and liabilities, XLM reserve, trustline authorization and minimum trade constraints |
+| Wallet authorization | Explicit, time-limited and revocable customer authorization; no plaintext signing keys or persistent unapproved trading authority |
+| Transaction execution | Exact signed transaction validation, duplicate submission prevention, bounded failures and unambiguous confirmation states |
+| Reconciliation and recovery | Independently verified on-chain receipt, original transaction identity, position and balance reconciliation, safe restart recovery and no blind retries |
+| Testnet acceptance | Real isolated end-to-end transaction evidence, negative-case regressions and manual desktop acceptance |
+| Mainnet activation | Independent security review, applicable compliance/eligibility review, exact release CI and separate owner approval |
+| Live automation | Strategies can only act within authorized, expiring mandates and verified funded-spot limits; invalid or expired authorizations stop new execution |
+
+No guarantee of bug-free trading or returns is made. See the [release readiness checklist](docs/RELEASE_READINESS.md).
+
+## Development and quality checks
+
+Work on feature branches from `dev`; use pull requests and promote to `master` only after the reviewed release passes its checks.
+
+```bash
+python -m pip install ".[test]"
+python -m pytest --cov=stellarbot_app --cov-report=term-missing --cov-fail-under=80
+python -m pip check
+python -m pip_audit
+python -m build
+python -m twine check dist/*
+python test/check_wheel.py
+```
+
+Use `QT_QPA_PLATFORM=offscreen` when running GUI tests without a display. The existing coverage gate measures `stellarbot_app`; separate desktop integration regressions exercise the restored original Login, Dashboard and frames. Whole-workstation coverage has not yet been established. The [release candidate workflow](https://github.com/nguemechieu/stellarbot/actions/workflows/python-publish.yml) builds and verifies downloadable artifacts without publishing to a package registry.
+
+## Documentation
+
+| Guide | Purpose |
+| --- | --- |
+| [Architecture](docs/ARCHITECTURE.md) | Application structure, supported entrypoints and contribution workflow |
+| [Market data](docs/MARKET_DATA.md) | Historical candles, coverage validation and reproducible evidence |
+| [Paper research](docs/RESEARCH.md) | Dataset format, strategy logic, risk and simulated accounting |
+| [Release readiness](docs/RELEASE_READINESS.md) | Verified functionality, acceptance gates and remaining blockers |
+| [Security](SECURITY.md) | Credential protection, historical exposure and incident response |
+
+## Security and support
+
+Never enter wallet seeds into chat, issues or source code. Do not reuse previously exposed keys. The old signing and submission paths remain blocked, and historical credentials must be treated as potentially compromised; see [SECURITY.md](SECURITY.md). Do not run an old executable or reuse exposed secrets.
+
+Report ordinary bugs through [GitHub Issues](https://github.com/nguemechieu/stellarbot/issues). Include your installed version, operating system, reproduction steps and sanitized error messages. Report security vulnerabilities privately to the repository owner; do not post credentials or sensitive wallet data in public issues.
+
+## License
+
+[Apache License 2.0](LICENSE). StellarBot is an independent application; it is not an official Stellar Development Foundation product.
+

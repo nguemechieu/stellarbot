@@ -5,12 +5,16 @@ from importlib.metadata import PackageNotFoundError, version
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="StellarBot read-only release candidate; use stellarbot research --help for offline research")
+    parser = argparse.ArgumentParser(description="StellarBot original desktop workspace; use stellarbot research --help for offline research")
     parser.add_argument("--version", action="store_true", help="show installed version")
+    parser.add_argument("--monitor", action="store_true", help="open the optional public-account monitor")
     parser.add_argument("--smoke-test", action="store_true", help="open and close GUI without network")
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] == "research":
         return research_main(arguments[1:])
+    if arguments and arguments[0] == "market-data":
+        from stellarbot_app.market_data_cli import main as market_data_main
+        return market_data_main(arguments[1:])
     args = parser.parse_args(arguments)
     if args.version:
         try:
@@ -20,12 +24,22 @@ def main(argv=None):
         return 0
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
+    from src.modules.frames.legacy_app import StellarBot
     from stellarbot_app.watch_account import WatchAccountWindow
 
     app = QApplication.instance() or QApplication([sys.argv[0]])
-    window = WatchAccountWindow()
+    window = WatchAccountWindow() if args.monitor else StellarBot(offline=args.smoke_test)
     window.show()
     if args.smoke_test:
+        if not args.monitor:
+            from datetime import datetime, timezone
+            from decimal import Decimal
+            from stellar_sdk import Keypair
+            from stellarbot_app.public_account import AccountSnapshot, Balance
+            account = Keypair.from_raw_ed25519_public_key(bytes([1]) * 32).public_key
+            window.open_account(AccountSnapshot(account, "testnet", 1, datetime.now(timezone.utc),
+                (Balance("XLM", "", Decimal("1"), None, "native"),)))
+        window.open_research()
         QTimer.singleShot(100, window.close)
         QTimer.singleShot(120, app.quit)
     return app.exec()
@@ -53,3 +67,4 @@ def research_main(argv):
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

@@ -31,7 +31,7 @@ class LiquidityPool(QFrame):
 
         # Table Section
         self.table = QTableWidget(self)
-        self.table.setRowCount(10)  # Placeholder rows
+        self.table.setRowCount(0)  # No verified liquidity positions loaded
         self.table.setColumnCount(17)  # Total columns for your data structure
 
         # Set headers
@@ -43,7 +43,7 @@ class LiquidityPool(QFrame):
         ])
 
         # Adding placeholder data to rows
-        for row in range(10):
+        for row in range(0):
             for col in range(17):
                 self.table.setItem(row, col, QTableWidgetItem(""))
 
@@ -55,7 +55,8 @@ class LiquidityPool(QFrame):
         # Account Address Section (Optional)
         self.address_label = QLabel("Account Address")
         self.address_input = QLineEdit()
-        self.address_input.setPlaceholderText("Enter your wallet address here")
+        self.address_input.setText(controller.account_id)
+        self.address_input.setReadOnly(True)
 
         # Styling Address Section
 
@@ -73,4 +74,5 @@ class LiquidityPool(QFrame):
 
         # Set main layout
         self.setLayout(main_layout)
+
 

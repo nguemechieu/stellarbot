@@ -18,7 +18,7 @@ class TradingAnalysis(QFrame):
         self.setLayout(layout)
 
         # Title
-        title = QLabel("Market Trading Analysis")
+        title = QLabel("Market Trading Analysis — example data only")
         title.setStyleSheet("font-size: 18px; font-weight: bold; margin-bottom: 10px;")
         title.setAlignment(Qt.AlignCenter)
         layout.addWidget(title)
@@ -61,4 +61,5 @@ class TradingAnalysis(QFrame):
                 self.table.item(row_idx, 3).setForeground(QtGui.QColor(color))
 
         except Exception as e:
-            raise f"Error loading market analysis data: {e}"
+            self.table.setRowCount(0)
+
