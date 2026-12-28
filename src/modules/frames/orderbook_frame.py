@@ -1,192 +1,142 @@
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QBrush
-from PySide6.QtWidgets import (
-    QFrame, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
-    QTableWidget, QTableWidgetItem, QHeaderView, QPushButton,
-    QTextEdit, QDialog, QFormLayout, QSizePolicy, QMessageBox
-)
-from stellar_sdk import Asset
+"""Original order book, asynchronous exact-pair observations."""
+from decimal import Decimal, InvalidOperation
+from datetime import datetime, timezone
 import json
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QDialog,QPlainTextEdit
+from src.modules.frames.workspace_ui import style_layout, header, label, secondary, status_message, LatestQuery, asset_identity
+
+
+def levels(payload, key):
+    raw=payload.get(key)
+    if not isinstance(raw,list) or len(raw)>20:
+        raise ValueError("Invalid book levels")
+    result=[]
+    for row in raw:
+        price,amount=Decimal(str(row["price"])),Decimal(str(row["amount"]))
+        if not price.is_finite() or price<=0 or not amount.is_finite() or amount<=0:
+            raise ValueError("Invalid price or amount")
+        result.append((price,amount))
+    return result
 
 
 class OrderBookFrame(QFrame):
-    """📊 Real-time order book viewer for selected Stellar markets."""
-
-    def __init__(self, parent=None, controller=None):
+    def __init__(self,parent=None,controller=None):
         super().__init__(parent)
-        self.controller = controller
-        self.bot = getattr(controller, "bot", None)
-        self.server = getattr(self.bot, "server", None)
-
-        # Default pair: XLM/USDC
-        self.selling_asset = Asset.native()
-        self.buying_asset = getattr(self.bot, "buying", None)
-
-        self.orderbook_data = {}
-        self._init_ui()
-        self._load_pairs()
-        self._fetch_orderbook()
-        self._start_auto_refresh()
-
-    # ------------------------------------------------------------------
-    # 🧱 UI SETUP
-    # ------------------------------------------------------------------
-    def _init_ui(self):
-        self.setStyleSheet("""
-            QFrame { background-color: #0D1117; color: #E0E0E0; }
-            QHeaderView::section { background-color: #263238; color: white; font-weight: bold; }
-            QTableWidget { gridline-color: #333; font-size: 13px; selection-background-color: #1976D2; }
-            QLabel { color: #00E676; font-size: 16px; }
-            QPushButton { background-color: #1E88E5; color: white; border-radius: 4px; padding: 5px; }
-            QPushButton:hover { background-color: #42A5F5; }
-        """)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(10)
-
-        # Title & pair selector
-        title_layout = QHBoxLayout()
-        self.title_label = QLabel("📊 Stellar Order Book Viewer")
-        self.title_label.setAlignment(Qt.AlignCenter)
-        title_layout.addWidget(self.title_label, alignment=Qt.AlignLeft)
-
-        self.pair_selector = QComboBox()
-        title_layout.addWidget(QLabel("Select Market:"))
-        title_layout.addWidget(self.pair_selector)
-        refresh_btn = QPushButton("🔄 Refresh")
-        refresh_btn.clicked.connect(self._fetch_orderbook)
-        title_layout.addWidget(refresh_btn)
-        layout.addLayout(title_layout)
-
-        # Spread info
-        self.spread_label = QLabel("Spread: --")
+        self.controller=controller
+        self.bot=controller.bot
+        self.server=self.bot.server
+        self.orderbook_data={}
+        layout=style_layout(self)
+        header(layout,"Order book","Current public bid and ask levels · informational price evidence, not an executable quote.")
+        toolbar=QHBoxLayout()
+        self.pair_selector=QComboBox()
+        toolbar.addWidget(self.pair_selector,1)
+        toolbar.addWidget(secondary("Refresh",self._fetch_orderbook))
+        layout.addLayout(toolbar)
+        self.spread_label=label("Spread unavailable","workspaceChip")
         layout.addWidget(self.spread_label)
-
-        # Bids Table
-        self.bids_table = QTableWidget(0, 3)
-        self.bids_table.setHorizontalHeaderLabels(["Price", "Amount", "Total"])
-        self.bids_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.bids_table.setAlternatingRowColors(True)
-        layout.addWidget(QLabel("🟢 Bids"))
-        layout.addWidget(self.bids_table)
-
-        # Asks Table
-        self.asks_table = QTableWidget(0, 3)
-        self.asks_table.setHorizontalHeaderLabels(["Price", "Amount", "Total"])
-        self.asks_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.asks_table.setAlternatingRowColors(True)
-        layout.addWidget(QLabel("🔴 Asks"))
-        layout.addWidget(self.asks_table)
-
-        self.status_label = QLabel("Status: Ready")
+        sides=QHBoxLayout()
+        for name,side in (("Bids","bids"),("Asks","asks")):
+            col=QVBoxLayout()
+            col.addWidget(label(name,"sectionTitle"))
+            table=QTableWidget(0,3)
+            table.setHorizontalHeaderLabels(["Price","Provider amount","Cumulative amount"])
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+            table.setAlternatingRowColors(True)
+            table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+            table.verticalHeader().hide()
+            table.cellDoubleClicked.connect(lambda r,c,t=table:self._show_order_details(t.item(r,0).data(Qt.UserRole)))
+            col.addWidget(table)
+            sides.addLayout(col,1)
+            setattr(self,side+"_table",table)
+        layout.addLayout(sides,1)
+        self.status_label=label("Select a market","workspaceStatus")
         layout.addWidget(self.status_label)
-        self.setLayout(layout)
-
-    # ------------------------------------------------------------------
-    # 📈 LOAD MARKET PAIRS
-    # ------------------------------------------------------------------
-    def _load_pairs(self):
-        """Only exact network-qualified assets from the connected account."""
-        self.pair_selector.clear()
-        for base, quote in self.bot._create_trading_pairs():
-            self.pair_selector.addItem(f"{base.code}/{quote.code}:{quote.issuer}", (base, quote))
-        if self.pair_selector.count():
-            self.selling_asset, self.buying_asset = self.pair_selector.currentData()
+        self.query=LatestQuery(self)
+        self.query.ready.connect(self._complete)
+        self._load_pairs()
         self.pair_selector.currentIndexChanged.connect(self._on_pair_changed)
+        self._fetch_orderbook()
+        self.refresh_timer=QTimer(self)
+        self.refresh_timer.timeout.connect(self._fetch_orderbook)
+        self.refresh_timer.start(15000)
+
+    def _load_pairs(self):
+        self.pair_selector.clear()
+        for base,quote in self.bot._create_trading_pairs():
+            self.pair_selector.addItem(f"{base.code}/{quote.code}:{quote.issuer}",(base,quote))
 
     def _on_pair_changed(self):
-        pair = self.pair_selector.currentData()
-        if pair:
-            self.selling_asset, self.buying_asset = pair
-            self._fetch_orderbook()
+        self.bids_table.setRowCount(0)
+        self.asks_table.setRowCount(0)
+        self.spread_label.setText("Spread unavailable")
+        self._fetch_orderbook()
 
-    # ------------------------------------------------------------------
-    # 🧾 FETCH ORDERBOOK
-    # ------------------------------------------------------------------
     def _fetch_orderbook(self):
-        """Fetch orderbook from Horizon and update tables."""
+        pair=self.pair_selector.currentData()
+        if not pair:
+            status_message(self.status_label,"No issuer-qualified market selected.","idle")
+            return
+        base,quote=pair
+        server=self.server
+        status_message(self.status_label,"Fetching public order book…","loading")
+        self.query.submit(lambda: server.orderbook(selling=base,buying=quote).limit(20).call())
+
+    def _complete(self,payload,error):
+        if self.controller.bot is not self.bot:
+            return
         try:
-            if self.buying_asset is None:
-                self._set_status("No issuer-qualified market selected.")
-                return
-            self._set_status("⏳ Fetching orderbook...")
-            data = self.server.orderbook(selling=self.selling_asset, buying=self.buying_asset).limit(20).call()
-            self.orderbook_data = data
-
-            bids = data.get("bids", [])
-            asks = data.get("asks", [])
-            self._populate_table(self.bids_table, bids, is_bid=True)
-            self._populate_table(self.asks_table, asks, is_bid=False)
-
+            if error or not isinstance(payload,dict):
+                raise ValueError
+            base,quote=self.pair_selector.currentData()
+            expected=lambda asset:"XLM" if asset.is_native() else f"{asset.code}:{asset.issuer}"
+            if asset_identity(payload.get("base"))!=expected(base) or asset_identity(payload.get("counter"))!=expected(quote):
+                raise ValueError("Order book market mismatch")
+            bids,asks=levels(payload,"bids"),levels(payload,"asks")
+            self._populate_table(self.bids_table,bids,True)
+            self._populate_table(self.asks_table,asks,False)
+            self.orderbook_data=payload
             if bids and asks:
-                best_bid = float(bids[0]["price"])
-                best_ask = float(asks[0]["price"])
-                spread = ((best_ask - best_bid) / best_bid) * 100
-                self.spread_label.setText(f"Spread: {spread:.2f}% | Best Bid: {best_bid:.5f} | Best Ask: {best_ask:.5f}")
+                bid=max(p for p,_ in bids)
+                ask=min(p for p,_ in asks)
+                if ask<bid:
+                    self.spread_label.setText("Crossed book · review required")
+                else:
+                    self.spread_label.setText(f"Best bid {bid} · best ask {ask} · spread {(ask-bid)/bid*100:.4f}%")
             else:
-                self.spread_label.setText("Spread: --")
+                self.spread_label.setText("No two-sided spread available")
+            status_message(self.status_label,f"{len(bids)} bids / {len(asks)} asks · {datetime.now(timezone.utc):%H:%M:%S} UTC","ready")
+        except (ValueError,TypeError,KeyError,InvalidOperation,ArithmeticError):
+            self.spread_label.setText("Spread unavailable")
+            self.bids_table.setRowCount(0)
+            self.asks_table.setRowCount(0)
+            self.orderbook_data={}
+            status_message(self.status_label,"Order book unavailable. Refresh to retry.","unavailable")
 
-            self._set_status("✅ Orderbook updated.")
-        except Exception as e:
-            self._set_status(f"❌ Error fetching orderbook: {e}")
-
-    # ------------------------------------------------------------------
-    # 🪶 POPULATE TABLE
-    # ------------------------------------------------------------------
-    def _populate_table(self, table, entries, is_bid=False):
+    def _populate_table(self,table,entries,is_bid=False):
+        entries=sorted(entries,reverse=is_bid,key=lambda item:item[0])
         table.setRowCount(len(entries))
-        total_accum = 0
-        for i, e in enumerate(entries):
-            try:
-                price = float(e["price"])
-                amount = float(e["amount"])
-                total_accum += amount
-                table.setItem(i, 0, QTableWidgetItem(f"{price:.5f}"))
-                table.setItem(i, 1, QTableWidgetItem(f"{amount:,.2f}"))
-                table.setItem(i, 2, QTableWidgetItem(f"{total_accum:,.2f}"))
+        acc=Decimal(0)
+        for i,(price,amount) in enumerate(entries):
+            acc+=amount
+            for j,value in enumerate((price,amount,acc)):
+                item=QTableWidgetItem(str(value))
+                item.setForeground(QColor("#69E8D1" if is_bid else "#F3A0A0"))
+                if j==0:
+                    item.setData(Qt.UserRole,{"price":str(price),"amount":str(amount)})
+                table.setItem(i,j,item)
 
-                # Color styling
-                color = QColor("#4CAF50") if is_bid else QColor("#F44336")
-                for c in range(3):
-                    table.item(i, c).setForeground(QBrush(color))
-            except Exception as err:
-                print(f"[OrderBookFrame] Row error: {err}")
-
-    # ------------------------------------------------------------------
-    # 🔁 AUTO REFRESH
-    # ------------------------------------------------------------------
-    def _start_auto_refresh(self):
-        self.refresh_timer = QTimer(self)
-        self.refresh_timer.timeout.connect(self._fetch_orderbook)
-        self.refresh_timer.start(15000)  # refresh every 15 seconds
-
-    # ------------------------------------------------------------------
-    # 📜 DETAILS DIALOG
-    # ------------------------------------------------------------------
-    def _show_order_details(self, entry):
-        """Display JSON details for a selected bid/ask."""
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Order Details")
-        dialog.setMinimumSize(400, 300)
-
-        layout = QFormLayout(dialog)
-        layout.addRow("Price:", QLabel(str(entry.get("price", "N/A"))))
-        layout.addRow("Amount:", QLabel(str(entry.get("amount", "N/A"))))
-
-        json_box = QTextEdit(json.dumps(entry, indent=2))
-        json_box.setReadOnly(True)
-        layout.addRow(QLabel("<b>Raw JSON:</b>"))
-        layout.addRow(json_box)
-
-        close_btn = QPushButton("Close")
-        close_btn.clicked.connect(dialog.close)
-        layout.addRow(close_btn)
+    def _show_order_details(self,entry):
+        if not entry:
+            return
+        dialog=QDialog(self)
+        dialog.setWindowTitle("Order book level · observed")
+        dialog.resize(450,240)
+        layout=QVBoxLayout(dialog)
+        text=QPlainTextEdit(json.dumps(entry,indent=2))
+        text.setReadOnly(True)
+        layout.addWidget(text)
+        layout.addWidget(secondary("Close",dialog.close))
         dialog.exec()
-
-    # ------------------------------------------------------------------
-    # ℹ️ STATUS HELPER
-    # ------------------------------------------------------------------
-    def _set_status(self, text):
-        self.status_label.setText(text)
-

@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
 )
 from stellar_sdk import Keypair, StrKey
 from stellarbot_app.public_account import ObservationError, fetch_account, valid_account
+from stellarbot_app.brand import brand_icon
+from src.modules.frames.workspace_ui import style_layout, label, secondary, status_message
 
 from src.modules.engine.settings_manager import SettingsManager
 
@@ -69,52 +71,71 @@ class Login(QtWidgets.QFrame):
     # ------------------------------------------------------------------
     # UI Setup
     # ------------------------------------------------------------------
-    def _init_ui(self) -> None:
-        """Build and style the UI."""
-        layout = QGridLayout(self)
-        layout.setContentsMargins(30, 30, 30, 30)
-        layout.setSpacing(10)
-        layout.setAlignment(QtCore.Qt.AlignTop)
-
-        title = QLabel("🔐 Stellar Network Login")
-        title.setStyleSheet("font-size: 20px; font-weight: bold; color: #1976D2;")
-        layout.addWidget(title, 0, 0, 1, 3)
-
-        layout.addWidget(QLabel("Account ID:"), 1, 0)
-        self.account_id_entry.setPlaceholderText("Enter your Stellar Account ID")
-        layout.addWidget(self.account_id_entry, 1, 1, 1, 2)
-
-        layout.addWidget(QLabel("Secret Key:"), 2, 0)
-        self.secret_key_entry.setPlaceholderText("Optional local key verification; never saved")
-        self.secret_key_entry.setEchoMode(QtWidgets.QLineEdit.Password)
-        layout.addWidget(self.secret_key_entry, 2, 1)
+    def _init_ui(self):
+        outer=QtWidgets.QVBoxLayout(self)
+        outer.setContentsMargins(24,18,24,18)
+        scroll=QtWidgets.QScrollArea()
+        scroll.setWidgetResizable(True)
+        canvas=QtWidgets.QWidget(objectName="workspaceBackdrop")
+        arrangement=QtWidgets.QVBoxLayout(canvas)
+        arrangement.addStretch()
+        card=QtWidgets.QFrame(objectName="card")
+        card.setMaximumWidth(680)
+        layout=QtWidgets.QVBoxLayout(card)
+        layout.setContentsMargins(30,26,30,26)
+        layout.setSpacing(14)
+        branding=QtWidgets.QHBoxLayout()
+        logo=QLabel()
+        logo.setPixmap(brand_icon().pixmap(54,54))
+        branding.addWidget(logo)
+        heading=QtWidgets.QVBoxLayout()
+        heading.addWidget(label("StellarBot","workspaceHeading"))
+        sub=label("Sign in to your Stellar workspace")
+        sub.setWordWrap(False)
+        heading.addWidget(sub)
+        branding.addLayout(heading)
+        branding.addStretch()
+        layout.addLayout(branding)
+        layout.addWidget(label("Select the network and connect your public address. A local key check is optional; keys are never saved."))
+        form=QtWidgets.QFormLayout()
+        form.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
+        self.account_id_entry.setPlaceholderText("Public account address (G…)")
+        form.addRow("Stellar account",self.account_id_entry)
+        self.secret_key_entry.setPlaceholderText("Optional · local verification only")
+        self.secret_key_entry.setEchoMode(QLineEdit.Password)
+        self.password_toggle_btn.setProperty("secondary",True)
         self.password_toggle_btn.clicked.connect(self._toggle_password_visibility)
-        layout.addWidget(self.password_toggle_btn, 2, 2)
-
-        layout.addWidget(QLabel("Network:"), 3, 0)
-        layout.addWidget(self.network, 3, 1, 1, 2)
-        layout.addWidget(self.remember_me, 4, 0)
-        self.remember_me.setChecked(self.settings.get("remember_me", False))
-
-        layout.addWidget(self.login_button, 5, 1)
-        layout.addWidget(self.create_account_button, 5, 0)
-
+        secret_row=QtWidgets.QHBoxLayout()
+        secret_row.addWidget(self.secret_key_entry,1)
+        secret_row.addWidget(self.password_toggle_btn)
+        form.addRow("Secret key (optional)",secret_row)
+        form.addRow("Network",self.network)
+        self.remember_me.setText("Remember public address")
+        self.remember_me.setChecked(self.settings.get("remember_me",False))
+        form.addRow(self.remember_me)
+        layout.addLayout(form)
         self.login_button.clicked.connect(self._login)
+        self.account_id_entry.returnPressed.connect(self._login)
+        self.secret_key_entry.returnPressed.connect(self._login)
+        self.create_account_button.setProperty("secondary",True)
         self.create_account_button.clicked.connect(self._create_new_account)
-
-        self.network_status_label.setStyleSheet("color: orange; font-size: 13px;")
-        layout.addWidget(self.network_status_label, 6, 0, 1, 3)
-
-        self.info_label.setStyleSheet("color: red; font-size: 13px;")
-        layout.addWidget(self.info_label, 7, 0, 1, 3)
-        note = QLabel("Public-account access does not grant signing authority. If provided, the key is verified locally and immediately discarded. Never reuse an exposed seed.")
-        note.setWordWrap(True)
-        layout.addWidget(note, 8, 0, 1, 3)
-
-
-
-        self.setLayout(layout)
-
+        layout.addWidget(self.login_button)
+        layout.addWidget(self.create_account_button)
+        for status in (self.network_status_label,self.info_label):
+            status.setObjectName("workspaceStatus")
+            status.setWordWrap(True)
+            status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+            layout.addWidget(status)
+        self.info_label.hide()
+        layout.addWidget(label("Your public session does not grant signing authority. Never reuse a previously exposed seed."))
+        row=QtWidgets.QHBoxLayout()
+        row.addStretch()
+        row.addWidget(card,5)
+        row.addStretch()
+        arrangement.addLayout(row)
+        arrangement.addStretch()
+        scroll.setWidget(canvas)
+        outer.addWidget(scroll)
 
     # ------------------------------------------------------------------
     # Restore Saved Settings
@@ -207,7 +228,8 @@ class Login(QtWidgets.QFrame):
     def _update_info(self, text: str, color: str = "black") -> None:
         """Display status message."""
         self.info_label.setText(text)
-        self.info_label.setStyleSheet(f"color: {color}; font-weight: bold; font-size: 13px;")
+        self.info_label.show()
+        status_message(self.info_label,text,"unavailable" if color == "red" else "ready")
 
 
 class AccountWorkerSignals(QtCore.QObject):
@@ -231,3 +253,4 @@ class AccountWorker(QtCore.QRunnable):
             self.signals.finished.emit(None, "The selected Stellar network is unavailable.")
         else:
             self.signals.finished.emit(result, "")
+

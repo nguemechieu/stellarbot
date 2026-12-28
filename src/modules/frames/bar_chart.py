@@ -49,10 +49,8 @@ class BarChart(QFrame):
 
         # Buttons
         for text, slot in [
-            ("➕ Add Chart", self.add_chart),
-            ("❌ Remove Chart", self.remove_chart),
-            ("🔄 Refresh Data", self.refresh_chart),
-            ("💾 Save Chart", self.save_chart),
+            ("Refresh data", self.refresh_chart),
+            ("Save chart", self.save_chart),
         ]:
             btn = QPushButton(text)
             btn.clicked.connect(slot)
@@ -86,3 +84,4 @@ class BarChart(QFrame):
     def save_chart(self):
         if self.canvas:
             self.canvas.save_dialog()
+

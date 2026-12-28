@@ -44,16 +44,6 @@ class Renko(QtWidgets.QWidget):
         toolbar = QHBoxLayout()
         layout.addLayout(toolbar)
 
-        # Add Chart Button
-        add_chart_button: QPushButton | QPushButton = QPushButton("Add Chart", self)
-        add_chart_button.clicked.connect(add_chart)
-        toolbar.addWidget(add_chart_button)
-
-        # Remove Chart Button
-        remove_chart_button = QPushButton("Remove Chart", self)
-        remove_chart_button.clicked.connect(remove_chart)
-        toolbar.addWidget(remove_chart_button)
-
         # Refresh Button
         refresh_button = QPushButton("Refresh Data", self)
         refresh_button.clicked.connect(self.refresh_chart)
@@ -80,3 +70,4 @@ class Renko(QtWidgets.QWidget):
     def save_chart(self):
         if self.canvas:
             self.canvas.save_dialog()
+

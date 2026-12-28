@@ -12,7 +12,6 @@ license = "Apache-2.0"
 authors = [{name = "Noel M Nguemechieu"}]
 dependencies = [
     "PySide6-Essentials==6.12.1",
-    "PySide6-Addons==6.12.1",
     "pandas>=2.2,<4",
     "ta==0.11.0",
     "qrcode>=8,<9",
@@ -38,4 +37,5 @@ namespaces = true
 [tool.pytest.ini_options]
 testpaths = ["test"]
 addopts = "-ra"
+
 

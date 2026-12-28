@@ -1,78 +1,34 @@
-from PySide6.QtWidgets import (QVBoxLayout, QTableWidget, QTableWidgetItem, QLabel, QHBoxLayout,
-                             QLineEdit, QFrame)
+"""Original Liquidity Pool view, joined only to verified account pool shares."""
+from decimal import Decimal, InvalidOperation, ROUND_DOWN
+from src.modules.frames.workspace_ui import RecordPanel
 
 
-class LiquidityPool(QFrame):
+def reserve(pool, index):
+    rows = pool.get("reserves", [])
+    return rows[index] if isinstance(rows,list) and len(rows)>index and isinstance(rows[index],dict) else {}
+
+
+def proportional(pool,index):
+    try:
+        my, total, amount = (Decimal(str(v)) for v in (
+            pool.get("my_shares"), pool.get("total_shares"), reserve(pool,index).get("amount")))
+        if total <= 0 or my < 0 or my > total or amount < 0 or not all(v.is_finite() for v in (my,total,amount)):
+            return None
+        return str((amount*my/total).quantize(Decimal("0.0000001"), rounding=ROUND_DOWN))
+    except (InvalidOperation, ValueError, TypeError, ArithmeticError):
+        return None
+
+
+class LiquidityPool(RecordPanel):
     def __init__(self, parent=None, controller=None):
-        super().__init__(parent)
-        self.controller = controller
-        self.liquidity_df= controller.liquidity_df  # Replace it with actual data
-
-        self.setWindowTitle("Liquidity Pool")
-        self.setGeometry(10, 10, 1530, 780)  # Adjusted size for additional columns
-
-        # Main layout
-        main_layout = QVBoxLayout()
-
-        # Header section with 'Liquidity Pool' and 'My Position'
-        header_layout = QHBoxLayout()
-
-        self.liquidity_label = QLabel("Liquidity Pool")
-        self.position_label = QLabel("My Position")
-        self.updated_on_label = QLabel("Updated on")
-
-        # Styling headers
-        for label in (self.liquidity_label, self.position_label, self.updated_on_label):
-
-            header_layout.addWidget(label)
-
-        main_layout.addLayout(header_layout)
-
-
-        # Table Section
-        self.table = QTableWidget(self)
-        self.table.setRowCount(0)  # No verified liquidity positions loaded
-        self.table.setColumnCount(17)  # Total columns for your data structure
-
-        # Set headers
-        self.table.setHorizontalHeaderLabels([
-            "Pair", "Pool ID", "Total Shares", "My Shares", "Invested A", "Open Profit A",
-            "% of Asset A Profit", "Invested B", "Open Profit B", "% of Asset B Profit",
-            "% of General Open Profit", "Asset A Code", "Asset A Issuer", "Asset A Amount",
-            "Asset B Code", "Asset B Issuer", "Asset B Amount"
-        ])
-
-        # Adding placeholder data to rows
-        for row in range(0):
-            for col in range(17):
-                self.table.setItem(row, col, QTableWidgetItem(""))
-
-
-
-        # Add table to layout
-        main_layout.addWidget(self.table)
-
-        # Account Address Section (Optional)
-        self.address_label = QLabel("Account Address")
-        self.address_input = QLineEdit()
-        self.address_input.setText(controller.account_id)
-        self.address_input.setReadOnly(True)
-
-        # Styling Address Section
-
-        self.address_input.setStyleSheet("""
-            border: 1px solid #999; 
-            border-radius: 5px; 
-            padding: 5px; 
-            font-size: 12px;
-        """)
-
-        # Adding Address Section to Layout
-        main_layout.addWidget(self.address_label)
-        main_layout.addWidget(self.address_input)
-
-
-        # Set main layout
-        self.setLayout(main_layout)
-
-
+        super().__init__(parent, controller, title="Liquidity pools",
+            subtitle="Pool identities from this account's verified share balances · estimated reserve shares are not quotes or profit.",
+            resource="liquidity", columns=[
+                ("Pool ID",lambda r:r.get("id")), ("Type",lambda r:r.get("type")),
+                ("My shares",lambda r:r.get("my_shares")), ("Total shares",lambda r:r.get("total_shares")),
+                ("Asset A",lambda r:reserve(r,0).get("asset")), ("Pool reserve A",lambda r:reserve(r,0).get("amount")),
+                ("Est. my reserve A",lambda r:proportional(r,0)),
+                ("Asset B",lambda r:reserve(r,1).get("asset")), ("Pool reserve B",lambda r:reserve(r,1).get("amount")),
+                ("Est. my reserve B",lambda r:proportional(r,1)),
+                ("Fee (bps)",lambda r:r.get("fee_bp")),
+            ])
