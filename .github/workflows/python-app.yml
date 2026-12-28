@@ -33,7 +33,7 @@ jobs:
       - run: python -m pytest --cov=stellarbot_app --cov-report=term-missing --cov-report=xml --cov-fail-under=80
       - run: python -m pip check
       - name: Critical signing and bot execution coverage
-        run: python -m pytest --cov=src.modules.engine.bot_execution --cov=src.modules.engine.session_signing --cov=src.modules.engine.credential_vault --cov=stellarbot_app.workspace_preferences --cov=stellarbot_app.dex_conversion --cov=stellarbot_app.dex_market --cov=stellarbot_app.dex_orders --cov=src.modules.frames.manual_trade_runner --cov-report=term-missing --cov-fail-under=80 test/test_bot_execution.py test/test_session_signing.py test/test_dex_market.py test/test_manual_order_ticket.py test/test_trading_authorization.py test/test_inline_manual_trade.py test/test_dex_orders.py test/test_workspace_preferences.py test/test_credential_vault.py
+        run: python -m pytest --cov=src.modules.engine.bot_execution --cov=src.modules.engine.session_signing --cov=src.modules.engine.credential_vault --cov=stellarbot_app.workspace_preferences --cov=stellarbot_app.dex_conversion --cov=stellarbot_app.dex_market --cov=stellarbot_app.dex_orders --cov=src.modules.frames.manual_trade_runner --cov-report=term-missing --cov-fail-under=80 test/test_bot_execution.py test/test_session_signing.py test/test_dex_market.py test/test_manual_order_ticket.py test/test_trading_authorization.py test/test_inline_manual_trade.py test/test_dex_orders.py test/test_workspace_preferences.py test/test_credential_vault.py test/test_strategy_assignment.py
       - run: python -m pip_audit
       - run: python -m build
       - name: Verify complete source archive and isolated regression suite

@@ -378,7 +378,8 @@ class StellarBot(QMainWindow):
         if self.bot is None:
             self.show_error("Sign in to your Stellar account first.")
             return
-        self.bot.start()
+        assignment=WorkspacePreferences.from_controller(self).get('strategy_assignment')
+        self.bot.start(assignment)
 
     def configure_automated_bot(self):
         if self.bot is None or self.offline or not self.signing_remaining():
@@ -398,6 +399,13 @@ class StellarBot(QMainWindow):
         bot, signer=self.bot,self.signing_session
         if (mandate.network,mandate.account)!=(self.network,self.account_id):
             raise WalletOperationError("Bot mandate account or network mismatch.")
+        # New rule revisions are assigned after backtesting and bound to the mandate.
+        assignment=WorkspacePreferences.from_controller(self).get("strategy_assignment")
+        if assignment or mandate.strategy is not None:
+            from stellarbot_app.research import validate_assignment
+            if (not assignment or mandate.strategy!=validate_assignment(assignment)
+                    or [mandate.base,mandate.quote]!=assignment["pair"]):
+                raise WalletOperationError("Bot strategy or exact market differs from the saved assignment.")
         if mandate.expires>int(__import__("time").time())+self.signing_remaining():
             raise WalletOperationError("Mandate outlasts signing authorization.")
         if bot.running or (bot.thread and bot.thread.is_alive()):

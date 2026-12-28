@@ -3,6 +3,7 @@ from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
 from decimal import Decimal, Context, ROUND_DOWN, ROUND_UP, localcontext
 import hashlib
+from collections import deque
 import json
 import re
 import stat
@@ -188,7 +189,8 @@ class MacdRsi:
     signal starts at the first mature MACD, exposed after 9 observations.
     RSI uses Wilder's initial 14 changes then recursive smoothing.
     """
-    def __init__(self):
+    def __init__(self, entry_rsi=30, exit_rsi=70):
+        self.entry_rsi, self.exit_rsi = entry_rsi, exit_rsi
         self.count = 0
         self.previous = self.fast = self.slow = self.signal_ema = None
         self.macd_count = 0
@@ -225,11 +227,130 @@ class MacdRsi:
             rsi = D("100")
         else:
             rsi = D(100) - D(100) / (1 + self.gain / self.loss)
-        if macd > self.signal_ema and rsi < 30:
+        if macd > self.signal_ema and rsi < self.entry_rsi:
             return "BUY"
-        if macd < self.signal_ema and rsi > 70:
+        if macd < self.signal_ema and rsi > self.exit_rsi:
             return "SELL"
         return None
+
+
+# A stored definition is an immutable rule revision, not code or signing authority.
+@dataclass(frozen=True)
+class StrategySpec:
+    name: str = "My MACD / RSI"
+    family: str = "macd_rsi"
+    entry_rsi: int = 30
+    exit_rsi: int = 70
+    fast: int = 9
+    slow: int = 24
+
+    def validate(self):
+        if (not isinstance(self.name, str) or not self.name.strip()
+                or len(self.name) > 64 or any(ord(c) < 32 for c in self.name)
+                or self.family not in ("macd_rsi", "sma_cross")
+                or any(type(v) is not int for v in
+                       (self.entry_rsi, self.exit_rsi, self.fast, self.slow))
+                or not 1 <= self.entry_rsi < self.exit_rsi <= 99
+                or not 2 <= self.fast < self.slow <= 47):
+            raise ResearchError("Invalid strategy. Use a name, supported rules and bounded parameters.")
+        return self
+
+    @property
+    def revision(self):
+        self.validate()
+        return hashlib.sha256(json.dumps({"version": 1, **asdict(self)}, sort_keys=True,
+                                            separators=(",", ":")).encode()).hexdigest()
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, dict) or set(value) != set(asdict(cls())):
+            raise ResearchError("Invalid strategy definition.")
+        return cls(**value).validate()
+
+
+class WindowedStrategy:
+    """Exact same fixed 48 completed-close window in paper and assigned live mode."""
+    def __init__(self, spec):
+        self.spec = spec.validate()
+        self.closes = deque(maxlen=48)
+
+    def observe(self, close):
+        self.closes.append(close)
+        if len(self.closes) != 48:
+            return None
+        # A caller's Decimal settings must not change signal decisions.
+        with localcontext(Context(prec=48)):
+            closes = list(self.closes)
+            if self.spec.family == "macd_rsi":
+                model = MacdRsi(self.spec.entry_rsi, self.spec.exit_rsi)
+                side = None
+                for value in closes:
+                    side = model.observe(value)
+                return side
+            fast, slow = self.spec.fast, self.spec.slow
+            prior_fast = sum(closes[-fast-1:-1], ZERO) / fast
+            prior_slow = sum(closes[-slow-1:-1], ZERO) / slow
+            current_fast = sum(closes[-fast:], ZERO) / fast
+            current_slow = sum(closes[-slow:], ZERO) / slow
+            if prior_fast <= prior_slow and current_fast > current_slow:
+                return "BUY"
+            if prior_fast >= prior_slow and current_fast < current_slow:
+                return "SELL"
+            return None
+
+
+def strategy_signal(spec, closes):
+    """Signal only; the caller still performs funded execution preflight."""
+    if len(closes) != 48:
+        raise ResearchError("Assigned strategies require exactly 48 completed candles.")
+    model = WindowedStrategy(spec)
+    result = None
+    for close in closes:
+        value = D(str(close))
+        if not value.is_finite() or value <= ZERO:
+            raise ResearchError("Invalid strategy close price.")
+        result = model.observe(value)
+    return result
+
+
+def assignment_from_report(report, network):
+    """Bind a reviewed paper result to its exact network, pair and rule revision."""
+    if not isinstance(report, dict) or report.get("mode") != "offline_paper_research":
+        raise ResearchError("Run a fresh strategy backtest.")
+    spec = StrategySpec.from_dict(report.get("strategy_spec"))
+    if (report.get("network") != network or report.get("interval_seconds") != 3600
+            or report.get("candle_count", 0) < 48 or report.get("strategy_revision") != spec.revision
+            or report.get("status") not in ("no_trades", "simulated_activity")):
+        raise ResearchError("Assignment requires a matching-network hourly backtest with at least 48 candles.")
+    base, quote = _asset(report["base"]), _asset(report["quote"])
+    pair = [code if issuer is None else f"{code}:{issuer}" for code, issuer in (base, quote)]
+    assignment = {"strategy": asdict(spec), "revision": spec.revision, "pair": pair,
+                  "dataset_sha256": report["dataset_sha256"],
+                  "configuration_sha256": report["configuration_sha256"]}
+    validate_assignment(assignment)
+    return assignment
+
+
+def validate_assignment(value):
+    if not isinstance(value, dict) or set(value) != {
+        "strategy", "revision", "pair", "dataset_sha256", "configuration_sha256"
+    }:
+        raise ResearchError("Invalid strategy assignment.")
+    spec = StrategySpec.from_dict(value["strategy"])
+    if value["revision"] != spec.revision:
+        raise ResearchError("Strategy revision mismatch.")
+    pair = value["pair"]
+    if not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]:
+        raise ResearchError("Invalid assigned market.")
+    for token in pair:
+        if not isinstance(token, str):
+            raise ResearchError("Invalid assigned asset.")
+        code, sep, issuer = token.partition(":")
+        _asset({"code": code, "issuer": issuer if sep else None})
+    for key in ("dataset_sha256", "configuration_sha256"):
+        if not isinstance(value[key], str) or not re.fullmatch(r"[0-9a-f]{64}", value[key]):
+            raise ResearchError("Invalid backtest evidence hash.")
+    return spec
 
 
 def _floor(value):
@@ -327,7 +448,7 @@ def _simulate(dataset, config, strategy, *, cancelled=None):
     }
 
 
-def run_research(raw, as_of, config=None, *, cancelled=None):
+def run_research(raw, as_of, config=None, *, cancelled=None, strategy=None):
     """Return deterministic report for the exact supplied data and configuration."""
     config = config or ResearchConfig()
     if not isinstance(config, ResearchConfig):
@@ -336,14 +457,20 @@ def run_research(raw, as_of, config=None, *, cancelled=None):
     with localcontext(Context(prec=48)):
         dataset = parse_dataset(raw, as_of, cancelled=cancelled)
         settings = asdict(config)
+        if strategy is not None:
+            if not isinstance(strategy, StrategySpec):
+                raise ResearchError("Invalid strategy definition.")
+            strategy.validate()
+        strategy_id = STRATEGY if strategy is None else strategy.revision
         config_hash = hashlib.sha256(json.dumps(
-            {"strategy": STRATEGY, "config": settings, "as_of": as_of},
+            {"strategy": strategy_id, "config": settings, "as_of": as_of},
             sort_keys=True, separators=(",", ":")
         ).encode()).hexdigest()
-        report = _simulate(dataset, config, MacdRsi(), cancelled=cancelled)
+        report = _simulate(dataset, config, MacdRsi() if strategy is None else WindowedStrategy(strategy), cancelled=cancelled)
         _check_cancel(cancelled)
         return {
-            "mode": "offline_paper_research", "strategy": STRATEGY,
+            "mode": "offline_paper_research", "strategy": STRATEGY if strategy is None else strategy.family,
+            **({} if strategy is None else {"strategy_spec": asdict(strategy), "strategy_revision": strategy.revision}),
             "dataset_sha256": dataset.sha256, "configuration_sha256": config_hash,
             "source": dataset.source, "source_verification": "user_supplied_unverified",
             "network": dataset.network, "base": {"code": dataset.base[0], "issuer": dataset.base[1]},
