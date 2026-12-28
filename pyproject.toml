@@ -12,6 +12,10 @@ license = "Apache-2.0"
 authors = [{name = "Noel M Nguemechieu"}]
 dependencies = [
     "PySide6-Essentials==6.12.1",
+    "PySide6-Addons==6.12.1",
+    "pandas>=2.2,<4",
+    "ta==0.11.0",
+    "qrcode>=8,<9",
     "requests==2.34.2",
     "stellar-sdk==17.1.0",
 ]
@@ -28,9 +32,10 @@ py-modules = ["stellarbot"]
 include-package-data = false
 
 [tool.setuptools.packages.find]
-include = ["stellarbot_app", "stellarbot_app.*"]
+include = ["stellarbot_app", "stellarbot_app.*", "src.modules.frames", "src.modules.engine"]
 namespaces = true
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
 addopts = "-ra"
+

@@ -1,34 +1,28 @@
-import mplfinance as mpf
 import pandas as pd
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QFrame, QPushButton, QLabel, QLineEdit, QMessageBox
 )
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.figure import Figure
+from src.modules.frames.chart_canvas import MarketCanvas
 from stellar_sdk import Server, Asset, TransactionBuilder, Network
 
 
 class DexTradingChart(QFrame):
     """📈 Stellar DEX chart with EMA/SMA, order-book heatmap & Buy/Sell buttons."""
 
-    def __init__(self, parent=None, controller=None):
+    def __init__(self, parent=None, controller=None, pair=None):
         super().__init__(parent)
         self.controller = controller
         self.bot = getattr(controller, "bot", None)
-        self.server = getattr(self.bot, "server", Server("https://horizon.stellar.org"))
+        self.server = self.bot.server
 
         # Assets
-        self.base_asset = Asset.native()  # XLM
-        self.counter_asset = Asset("USDC", "GDMTVHLWJTHSUDMZVVMXXH6VJHA2ZV3HNG5LYNAZ6RTWB7GISM6PGTUV")
+        self.base_asset, self.counter_asset = pair or (Asset.native(), self.bot.buying)
 
 
         # Chart setup
         self.df = pd.DataFrame()
-        self.fig = Figure(figsize=(12, 8))
-        self.canvas = FigureCanvas(self.fig)
-        self.ax = self.fig.add_subplot(1, 1, 1)
-        self.fig.subplots_adjust(bottom=0.2)
+        self.canvas = MarketCanvas(self.df, "candle", self)
 
         # UI
         self._init_ui()
@@ -36,7 +30,7 @@ class DexTradingChart(QFrame):
         self._setup_timer()
 
         # Interactivity
-        self.canvas.mpl_connect("scroll_event", self._on_scroll)
+
 
     # ------------------------------------------------------------------
     # 🧱 UI SETUP
@@ -60,6 +54,10 @@ class DexTradingChart(QFrame):
         self.sell_btn = QPushButton("🔴 Sell")
         self.buy_btn.clicked.connect(lambda: self._execute_trade("buy"))
         self.sell_btn.clicked.connect(lambda: self._execute_trade("sell"))
+        self.buy_btn.setEnabled(False)
+        self.sell_btn.setEnabled(False)
+        self.buy_btn.setToolTip("Wallet-authorized execution is not enabled.")
+        self.sell_btn.setToolTip("Wallet-authorized execution is not enabled.")
 
         toolbar.addWidget(self.amount_entry)
         toolbar.addWidget(self.price_entry)
@@ -91,6 +89,9 @@ class DexTradingChart(QFrame):
     # ------------------------------------------------------------------
     def _refresh_data(self):
         try:
+            if self.counter_asset is None:
+                self.status_label.setText("Select an issuer-qualified market.")
+                return
             self.status_label.setText("Fetching market data...")
             trades_call = (
                 self.server.trades()
@@ -112,8 +113,8 @@ class DexTradingChart(QFrame):
 
             df = pd.DataFrame(data, columns=["Date", "Price", "Volume"])
             df = df.set_index("Date").sort_index()
-            ohlc = df["Price"].resample("5T").ohlc()
-            ohlc["Volume"] = df["Volume"].resample("5T").sum()
+            ohlc = df["Price"].resample("5min").ohlc()
+            ohlc["Volume"] = df["Volume"].resample("5min").sum()
             ohlc.dropna(inplace=True)
 
             # Indicators
@@ -122,7 +123,7 @@ class DexTradingChart(QFrame):
 
             self.df = ohlc
             self._plot_chart()
-            self.status_label.setText("✅ Market updated.")
+            self.status_label.setText("Recent public trades — not complete candle history")
         except Exception as e:
             self.status_label.setText(f"❌ Fetch error: {e}")
             self.status_label.setStyleSheet("background-color: red")
@@ -132,69 +133,23 @@ class DexTradingChart(QFrame):
     # 🧮 Plot Chart + Heatmap
     # ------------------------------------------------------------------
     def _plot_chart(self):
-        self.ax.clear()
-
-        mpf.plot(
-            self.df,
-            type="candle",
-            ax=self.ax,
-            style="yahoo",
-            show_nontrading=False,
-        )
-
-        # EMA/SMA overlays
-        self.ax.plot(self.df.index, self.df["EMA20"], color="orange", label="EMA 20")
-        self.ax.plot(self.df.index, self.df["SMA50"], color="cyan", label="SMA 50")
-
-        # Add order-book heatmap
-        try:
-            book = self.server.orderbook(self.base_asset, self.counter_asset).call()
-            bids = pd.DataFrame(book.get("bids", []))
-            asks = pd.DataFrame(book.get("asks", []))
-            if not bids.empty:
-                bids["price"] = bids["price"].astype(float)
-                bids["amount"] = bids["amount"].astype(float)
-                self.ax.fill_between(
-                    bids["price"], 0, bids["amount"], color="green", alpha=0.15, label="Bids"
-                )
-            if not asks.empty:
-                asks["price"] = asks["price"].astype(float)
-                asks["amount"] = asks["amount"].astype(float)
-                self.ax.fill_between(
-                    asks["price"], 0, asks["amount"], color="red", alpha=0.15, label="Asks"
-                )
-        except Exception as e:
-            print(f"[OrderBook] Error: {e}")
-
-        self.ax.legend(loc="upper left")
-        self.ax.set_title("Stellar DEX: XLM/USDC with Orderbook Heatmap")
-        self.ax.set_ylabel("Price (USD)")
-        self.ax.grid(True, alpha=0.3)
-        self.fig.autofmt_xdate()
-        self.canvas.draw_idle()
+        self.canvas.set_frame(self.df)
 
     # ------------------------------------------------------------------
     # 🛒 Execute Buy/Sell
     # ------------------------------------------------------------------
     def _execute_trade(self, side):
-        raise RuntimeError("Trading is disabled in this release candidate.")
+        self.status_label.setText("Wallet-authorized execution is not enabled.")
 
     # ------------------------------------------------------------------
     # 🔍 Zoom + Save
     # ------------------------------------------------------------------
     def _zoom_chart(self, factor):
-        n = int(len(self.df) * factor)
-        n = max(20, min(len(self.df), n))
-        self.df = self.df.tail(n)
-        self._plot_chart()
+        self.canvas.zoom(factor)
 
     def _save_chart(self):
-        self.fig.savefig("stellar_dex_trading_chart.png", dpi=300)
-        self.status_label.setText("💾 Chart saved.")
+        if self.canvas.save_dialog():
+            self.status_label.setText("Chart saved.")
 
-# ------------------------------------------------------------------
-# 🖱 Scroll Zoom
-# ------------------------------------------------------------------
     def _on_scroll(self, event):
-     factor = 0.8 if event.button == "up" else 1.25
-     self._zoom_chart(factor)
+        self._zoom_chart(0.8 if event.button == "up" else 1.25)

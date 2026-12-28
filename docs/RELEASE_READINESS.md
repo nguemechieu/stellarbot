@@ -2,10 +2,12 @@
 
 | Feature | State |
 |---|---|
+| Original Login, Home and 16 frame navigation | Restored; synthetic public-session integration tests; physical user acceptance pending |
 | Desktop public account monitoring | Automated local GUI and mocked Horizon observations; physical Windows/Linux and real network evidence pending |
 | Network-scoped Stellar public addresses | Validated checksum; Testnet default, Mainnet observation only |
 | Balances and trustline state | Issuer / pool-aware decimal validation; not spendability evidence |
-| Legacy automation, manual transfers and trustline changes | Blocked; not safe to release |
+| Original SmartBot controls | Restored for read-only MACD/RSI research; no verified live signing or execution |
+| Manual transfers and trustline changes | Existing controls preserved but disabled pending verification |
 | Wallet creation / signing / recovery | Blocked pending independent security design and Testnet proof |
 | Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
 | Desktop paper research workspace | Implemented, actual GUI entrypoint tested offscreen; physical device and real dataset validation pending |
@@ -21,3 +23,4 @@ Release acceptance: confirm CI on the exact commit, clean dependency audit, inst
 ## Live trading acceptance target
 
 The final application must be capable of reliable, wallet-authorized live Stellar trading; research and public observation are foundations, not a substitute. Release in verified stages: exact issuer-qualified asset selection and current funded balances/reserves/trustline eligibility; deterministic price-bounded order review and network/expiry binding; secure independent wallet signing and explicit session/mandate constraints; durable transaction identity and no automatic replay on uncertain submission; reconciliation against finalized Horizon records plus restart/recovery tests; controlled Testnet lifecycle then separately approved Mainnet activation. No secret credentials in logs, Git history, settings, QR codes or analytical messages. A successful simulation or public market-data read does not verify financial execution. No promise of zero bugs or profit is made.
+

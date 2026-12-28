@@ -1,9 +1,13 @@
 include LICENSE README.md SECURITY.md
-recursive-include docs *.md
-prune src
+recursive-include docs *.md *.svg
+recursive-include src/modules/frames *.py
+recursive-include src/modules/engine *.py
+prune src/bot
+prune src/modules/classes
 prune .venv
 prune Lib
 prune Scripts
 prune build
 prune dist
 global-exclude *.pyc *.pyo *.db *.sqlite *.log *.pkl *.csv *.exe
+

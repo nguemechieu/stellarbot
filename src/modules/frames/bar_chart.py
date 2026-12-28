@@ -1,11 +1,10 @@
-import mplfinance as mpf
 import pandas as pd
 from pandas import DataFrame
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog,
     QMessageBox, QFrame
 )
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from src.modules.frames.chart_canvas import MarketCanvas
 
 
 class BarChart(QFrame):
@@ -66,39 +65,12 @@ class BarChart(QFrame):
 
     # ------------------------------------------------------------------
     def create_bar_chart(self):
-        """Draw the mplfinance bar chart."""
-        try:
-            if self.df.empty:
-                QMessageBox.warning(self, "No Data", "No data available for bar chart.")
-                return
-
-            # Clear old chart if present
-            if self.canvas:
-                layout = self.layout()
-                layout.removeWidget(self.canvas)
-                self.canvas.setParent(None)
-                self.canvas.deleteLater()
-
-            # Plot using mplfinance
-            fig, _ = mpf.plot(
-                self.df,
-                type="ohlc",
-                style="charles",
-                title="Bar Chart",
-                ylabel="Price",
-                volume=True,
-                returnfig=True,
-                figsize=(10, 6),
-            )
-
-            self.canvas = FigureCanvas(fig)
+        if self.canvas is None:
+            self.canvas = MarketCanvas(self.df, "bar", self)
             self.layout().addWidget(self.canvas)
+        else:
+            self.canvas.set_frame(self.df)
 
-        except Exception as e:
-            print(f"[BarChart] Chart rendering error: {e}")
-            QMessageBox.critical(self, "Error", f"Error generating chart:\n{e}")
-
-    # ------------------------------------------------------------------
     def add_chart(self):
         """Placeholder for multi-chart logic (handled by Charts container)."""
         print("[BarChart] Add chart clicked")
@@ -109,37 +81,8 @@ class BarChart(QFrame):
 
     # ------------------------------------------------------------------
     def refresh_chart(self):
-        """
-        Refresh chart with updated OHLCV data.
-        If SmartBot is connected, pull live asset data.
-        Otherwise simulate updates.
-        """
-        try:
-            if self.bot and hasattr(self.bot, "get_asset_data"):
-                # Example: bot.get_asset_data("XLM/USDC") returns DataFrame
-                new_df = self.bot.get_asset_data("XLM/USDC")
-                if not new_df.empty:
-                    self.df = new_df
-            else:
-                # Simulated data change
-                self.df["Close"] = self.df["Close"] + (pd.Series(range(len(self.df))) % 2 - 0.5) * 2
+        self.create_bar_chart()
 
-            self.create_bar_chart()
-            print("[BarChart] Chart refreshed successfully")
-
-        except Exception as e:
-            print(f"[BarChart] Refresh error: {e}")
-            QMessageBox.warning(self, "Warning", f"Failed to refresh chart:\n{e}")
-
-    # ------------------------------------------------------------------
     def save_chart(self):
-        """Save chart as image."""
-        if not self.canvas:
-            QMessageBox.warning(self, "No Chart", "No chart available to save.")
-            return
-
-        file_path, _ = QFileDialog.getSaveFileName(self, "Save Chart", "", "PNG Files (*.png)")
-        if file_path:
-            self.canvas.figure.savefig(file_path, dpi=300)
-            QMessageBox.information(self, "Saved", f"Chart saved as:\n{file_path}")
-            print(f"[BarChart] Saved to {file_path}")
+        if self.canvas:
+            self.canvas.save_dialog()

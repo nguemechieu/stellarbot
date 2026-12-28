@@ -2,12 +2,12 @@
 
 ## Supported application
 
-The installed `stellarbot` command has two independent paths:
+The installed `stellarbot` command launches the original `src.modules.frames.legacy_app.StellarBot` controller. Login verifies the public account on the selected network asynchronously; the original Home, Dashboard and 16 tabs load from their existing modules, and File → Log out clears account context. Optional key matching is local and discarded; it is not signing authorization. The monitor remains available through `stellarbot --monitor`. Other supported paths:
 
 - **Desktop monitor:** `stellarbot_app.watch_account` uses PySide6 and the public-account service. Only a public Stellar account address is accepted. Testnet is the default; Mainnet public observation is read-only. Requests are bounded and redirects refused; account and network changes invalidate older results. Balance data uses Decimal and exact issuer/pool identifiers. The branding upgrade in PR #5 adds the orbital market-signal logo, responsive account-scope cards, visible observation metadata, keyboard focus indicators, and an explicit read-only safety banner; changes remain separate until independently reviewed. Observations are not settlement or spendability evidence.
 - **Paper research:** `stellarbot research` loads explicit local JSON, validates completed contiguous candles, then runs the deterministic offline strategy and funded-only model in `stellarbot_app.research`. It returns JSON evidence, with no network dependency, signing capability, or provider order execution. The desktop Paper Research workspace delegates to the same engine in a bounded cancellable worker, clears superseded evidence, renders a read-only equity/drawdown preview and allows explicit non-overwriting JSON export. See [RESEARCH.md](RESEARCH.md).
 
-The release package contains only the supported modules. Legacy `src/` remains for incremental remediation and does not constitute shipped functionality. The prior engine's unbounded loops, raw signing, plaintext credentials and unsafe pickle loading are not permitted in the candidate. No private keys are accepted by its public account UI. The credential rotation and incident checklist is in [SECURITY.md](../SECURITY.md).
+The release package includes the original frame and engine modules so the original workstation is preserved; unused `src/bot` and `src/modules/classes` remain outside the distribution. Legacy frame paint and data paths still need deeper functional verification. Example metrics are labeled as such; wallet submission remains blocked. The prior engine's unbounded loops, raw signing, plaintext credentials and unsafe pickle loading are not permitted in the candidate. The optional masked key field on the restored Login is only used for matching the public account locally, and the public account monitor never accepts keys. The credential rotation and incident checklist is in [SECURITY.md](../SECURITY.md).
 
 - **Market data:** `stellarbot market-data` uses a bounded read-only Horizon adapter with fixed network roots, exact assets, ledger bounds, aligned half-open pages, continuity validation and response/dataset hashes. It publishes a compatible local dataset only when all expected buckets are present; no credentials or wallet access. See [MARKET_DATA.md](MARKET_DATA.md).
 
@@ -21,3 +21,4 @@ The release package contains only the supported modules. Legacy `src/` remains f
 6. Promote only reviewed, passing changes from dev into master with owner approval. The manual workflow stages downloadable artifacts; it never uploads to a package registry by itself.
 
 See [release readiness](RELEASE_READINESS.md) for the remaining trading gates.
+

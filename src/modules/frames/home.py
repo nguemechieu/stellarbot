@@ -10,24 +10,28 @@ from PySide6.QtWidgets import (
     QMessageBox, QStatusBar, QApplication, QLabel
 )
 
-# --- Import frames safely ---
-from src.modules.frames.assets_frame import AssetsFrame
-from src.modules.frames.charts import Charts
-from src.modules.frames.dashboard import Dashboard
-from src.modules.frames.effects_frame import EffectsFrame
-from src.modules.frames.forex_news import ForexNews
-from src.modules.frames.ledger import Ledger
-from src.modules.frames.liquidity_pool import LiquidityPool
-from src.modules.frames.market_assets_frame import MarketAssetsFrame
-from src.modules.frames.offers import Offers
-from src.modules.frames.order_history import OrdersHistory
-from src.modules.frames.orderbook_frame import OrderBookFrame
-from src.modules.frames.payments import Payments
-from src.modules.frames.risk_management import RiskManagement
-from src.modules.frames.trading_analytics_analytics import TradingAnalysis
+from importlib import import_module
 
-from src.modules.frames.trading_strategies import TradingStrategies
-from src.modules.frames.transactions import Transactions
+# The original frames remain in their original modules. Only the selected tab
+# is imported, so an unavailable integration cannot prevent login.
+FRAME_MODULES = {
+    "Dashboard": ("dashboard", "Dashboard"),
+    "Account Assets": ("assets_frame", "AssetsFrame"),
+    "Market Assets": ("market_assets_frame", "MarketAssetsFrame"),
+    "OrderBook": ("orderbook_frame", "OrderBookFrame"),
+    "DexCharting": ("charts", "Charts"),
+    "Risk Management": ("risk_management", "RiskManagement"),
+    "Offers": ("offers", "Offers"),
+    "Effects": ("effects_frame", "EffectsFrame"),
+    "Transactions": ("transactions", "Transactions"),
+    "History": ("order_history", "OrdersHistory"),
+    "Analysis": ("trading_analytics_analytics", "TradingAnalysis"),
+    "Forex News": ("forex_news", "ForexNews"),
+    "Strategies": ("trading_strategies", "TradingStrategies"),
+    "Liquidity Pool": ("liquidity_pool", "LiquidityPool"),
+    "Payments": ("payments", "Payments"),
+    "Ledger": ("ledger", "Ledger"),
+}
 
 
 class Home(QFrame):
@@ -64,13 +68,16 @@ class Home(QFrame):
             file_menu = self.menu_bar.addMenu("&File")
             self._add_action(file_menu, "Open…", self.open_file, "document-open")
             self._add_action(file_menu, "Save…", self.save_file, "document-save")
+            self._add_action(file_menu, "Log out", self.controller.logout)
             file_menu.addSeparator()
             self._add_action(file_menu, "Exit", self.close_application, "application-exit")
 
             self.menu_bar.addMenu("&Edit")
-            self.menu_bar.addMenu("&Tools")
+            tools = self.menu_bar.addMenu("&Tools")
+            self._add_action(tools, "Paper Research", self.controller.open_research)
             self.menu_bar.addMenu("&View")
-            self.menu_bar.addMenu("&Settings")
+            settings = self.menu_bar.addMenu("&Settings")
+            self._add_action(settings, "Preferences", lambda: self.controller.show_frame("Preferences"))
 
             help_menu = self.menu_bar.addMenu("&Help")
             self._add_action(help_menu, "About StellarBot", self.show_about, "help-about")
@@ -97,26 +104,7 @@ class Home(QFrame):
             self.tab_widget.setDocumentMode(True)
             self.tab_widget.setUsesScrollButtons(True)
 
-            self.tab_frames: dict[str, Type[QWidget]] = {
-                "Dashboard": Dashboard,
-                "Account Assets":AssetsFrame,
-                "Market Assets": MarketAssetsFrame,
-                "OrderBook": OrderBookFrame,
-                "DexCharting": Charts,
-                "Risk Management": RiskManagement,
-                "Offers": Offers,
-                "Effects": EffectsFrame,
-                "Transactions": Transactions,
-                "History": OrdersHistory,
-                "Analysis": TradingAnalysis,
-                "Forex News": ForexNews,
-                "Strategies": TradingStrategies,
-
-                "Liquidity Pool": LiquidityPool,
-                "Payments": Payments,
-                "Ledger": Ledger,
-            }
-
+            self.tab_frames = FRAME_MODULES.copy()
             # Create lazy-load placeholders
             for tab_name in self.tab_frames:
                 placeholder = QLabel(f"⏳ Loading {tab_name}…")
@@ -125,18 +113,21 @@ class Home(QFrame):
 
             self.tab_widget.currentChanged.connect(self._on_tab_changed)
             layout.addWidget(self.tab_widget)
+            self._on_tab_changed(0)
         except Exception as e:
             self._log_error("Error initializing tabs", e)
 
     def _on_tab_changed(self, index: int):
         """Lazy-load the actual frame when first selected."""
         try:
+            if index < 0:
+                return
             widget = self.tab_widget.widget(index)
             tab_name = self.tab_widget.tabText(index)
 
             if isinstance(widget, QLabel):  # not yet loaded
-                frame_class = self.tab_frames.get(tab_name)
-                if not frame_class:
+                spec = self.tab_frames.get(tab_name)
+                if not spec:
                     self._log_error("Tab frame missing", tab_name)
                     return
 
@@ -146,12 +137,15 @@ class Home(QFrame):
                 layout.setSpacing(1)
 
                 try:
+                    module, name = spec
+                    frame_class = getattr(import_module(f"src.modules.frames.{module}"), name)
                     frame = frame_class(container, self.controller)
                     if frame is None or not isinstance(frame, QWidget):
                         raise TypeError(f"{tab_name} did not return a QWidget instance")
                 except Exception as fe:
-                    self._log_error(f"Error loading frame {tab_name}", fe)
-                    err_label = QLabel(f"❌ Failed to load {tab_name}.\n{fe}")
+                    if self.logger:
+                        self.logger.warning("Frame %s unavailable: %s", tab_name, type(fe).__name__)
+                    err_label = QLabel(f"{tab_name} could not load. Log out and reconnect to retry.")
                     err_label.setAlignment(Qt.AlignCenter)
                     layout.addWidget(err_label)
                     frame = None
@@ -159,11 +153,16 @@ class Home(QFrame):
                 if frame:
                     layout.addWidget(frame)
 
-                self.tab_widget.removeTab(index)
-                self.tab_widget.insertTab(index, container, tab_name)
-                self.tab_widget.setCurrentIndex(index)
-                if self.logger:
-                    self.logger.info(f"✅ Loaded {tab_name} tab successfully.")
+                self.tab_widget.blockSignals(True)
+                try:
+                    self.tab_widget.removeTab(index)
+                    self.tab_widget.insertTab(index, container, tab_name)
+                    self.tab_widget.setCurrentIndex(index)
+                finally:
+                    self.tab_widget.blockSignals(False)
+                widget.deleteLater()
+                if self.logger and frame is not None:
+                    self.logger.info(f"Loaded {tab_name} tab.")
         except Exception as e:
             self._log_error("Error loading tab", e)
 
@@ -173,12 +172,12 @@ class Home(QFrame):
     def _init_status_bar(self, layout: QVBoxLayout) -> None:
         try:
             self.status_bar = QStatusBar(self)
-            self.status_bar.showMessage("Welcome to StellarBot ✨")
+            self.status_bar.showMessage(f"Welcome to StellarBot · {self.controller.network} · read-only account session")
 
             timer = QTimer(self)
             timer.timeout.connect(
                 lambda: self.status_bar.showMessage(
-                    f"⏰ {QApplication.applicationName()} running..."
+                    f"{self.controller.network} · public observation · no signing authority"
                 )
             )
             timer.start(30000)
@@ -226,3 +225,4 @@ class Home(QFrame):
         if self.logger:
             self.logger.error(f"{message}: {exception}", exc_info=True)
         QMessageBox.critical(self, "Error", f"{message}\n{exception}")
+

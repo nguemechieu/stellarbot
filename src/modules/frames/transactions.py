@@ -70,6 +70,8 @@ class Transactions(QFrame):
 
         self.submit_button = QPushButton("🚀 Submit Transaction")
         self.submit_button.clicked.connect(self.submit_transaction)
+        self.submit_button.setEnabled(False)
+        self.submit_button.setToolTip("Wallet-authorized execution is not enabled.")
 
         layout.addWidget(self.deposit_button)
         layout.addWidget(self.withdraw_button)
@@ -180,3 +182,4 @@ class Transactions(QFrame):
         self.status_label.setText(text)
         self.status_label.setStyleSheet("color: red;")
         QMessageBox.critical(self, "Error", text)
+

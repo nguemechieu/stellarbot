@@ -4,18 +4,24 @@ from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QTimer, QRunnable, QThreadPool, Slot
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QLabel
 
-from src.modules.frames.ui_utility import logger
+import logging
+logger = logging.getLogger(__name__)
 
 
 # ----------------------------------------------------------------------
 # 🧵 Background Worker for Fetching News
 # ----------------------------------------------------------------------
+class NewsSignals(QtCore.QObject):
+    finished = QtCore.Signal(object)
+
+
 class NewsFetcher(QRunnable):
     """Runs the news API call in a background thread."""
 
     def __init__(self, callback):
         super().__init__()
-        self.callback = callback  # function to call on completion
+        self.signals = NewsSignals()
+        self.signals.finished.connect(callback)
         self.api_key = os.environ.get("STELLARBOT_NEWSDATA_API_KEY", "")  # replace with your NewsData.io API key
         self.endpoint = f"https://newsdata.io/api/1/news?apikey={self.api_key}&q=forex%20market&language=en"
 
@@ -35,25 +41,13 @@ class NewsFetcher(QRunnable):
                     }
                     for a in data.get("results", [])[:10]
                 ]
-                QtCore.QMetaObject.invokeMethod(
-                    self.callback,
-                    QtCore.Qt.QueuedConnection,
-                    QtCore.Q_ARG(object, articles)
-                )
+                self.signals.finished.emit(articles)
             else:
                 logger.error(f"❌ News API error: {response.status_code}")
-                QtCore.QMetaObject.invokeMethod(
-                    self.callback,
-                    QtCore.Qt.QueuedConnection,
-                    QtCore.Q_ARG(object, [])
-                )
+                self.signals.finished.emit([])
         except Exception as e:
             logger.error("News request failed")
-            QtCore.QMetaObject.invokeMethod(
-                self.callback,
-                QtCore.Qt.QueuedConnection,
-                QtCore.Q_ARG(object, [])
-            )
+            self.signals.finished.emit([])
 
 
 # ----------------------------------------------------------------------
@@ -104,6 +98,9 @@ class ForexNews(QFrame):
     # ------------------------------------------------------------------
     def update_news(self):
         """Trigger background news fetch."""
+        if getattr(self.controller, "offline", False) or not os.environ.get("STELLARBOT_NEWSDATA_API_KEY"):
+            self.status_label.setText("News provider not configured.")
+            return
         self.status_label.setText("🔄 Updating news...")
         fetcher = NewsFetcher(self._on_news_fetched)
         self.thread_pool.start(fetcher)
@@ -148,3 +145,4 @@ class ForexNews(QFrame):
             lbl.setStyleSheet("color:#b2ff59; margin-bottom:8px;")
             self.main_layout.addWidget(lbl)
             self.news_labels.append(lbl)
+
