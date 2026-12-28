@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from os import environ
+import json
 
 from PySide6.QtCore import Qt, QTimer, QSettings
 from PySide6.QtWidgets import (
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
-from stellarbot_app.market_watchlist import pair_text, load_watchlist
+from stellarbot_app.market_watchlist import pair_text, load_watchlist, MAX_WATCH
 from stellarbot_app.market_intelligence import recent_trades
 from stellarbot_app.wallet_operations import amount, _price
 from src.modules.frames.market_intelligence_dialog import table, fill, utc
@@ -24,7 +25,7 @@ def panel(widget, title):
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(10, 9, 10, 9)
     layout.setSpacing(6)
-    layout.addWidget(label(title, "sectionTitle"))
+    layout.addWidget(label(title.upper(), "dexPanelTitle"))
     return layout
 
 
@@ -39,9 +40,11 @@ class MarketRail(QFrame):
         self.storage = f"markets/{controller.network}/{controller.account_id}"
         self.active = None
         self.open_market = open_market
-        layout = panel(self, "Markets")
+        layout = panel(self, "Watchlist / markets")
+        self.market_summary = label("Select an exact market", "dexMarketSummary")
+        layout.addWidget(self.market_summary)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search asset / issuer")
+        self.search.setPlaceholderText("Find market")
         self.search.setAccessibleName("Search Stellar markets")
         self.search.textChanged.connect(self.render)
         layout.addWidget(self.search)
@@ -54,6 +57,8 @@ class MarketRail(QFrame):
         self.markets.itemActivated.connect(self.choose)
         self.markets.itemClicked.connect(self.choose)
         layout.addWidget(self.markets, 1)
+        self.watch_button = secondary("+ Watch market", self.watch_selected)
+        layout.addWidget(self.watch_button)
         self.count = label("No catalog")
         layout.addWidget(self.count)
 
@@ -85,10 +90,118 @@ class MarketRail(QFrame):
                 self.markets.setCurrentItem(item)
         self.count.setText(f"{self.markets.count()} exact markets · catalog")
 
+    def watch_selected(self):
+        item = self.markets.currentItem()
+        if item is None:
+            return
+        pair = item.data(Qt.UserRole)
+        self.settings.sync()
+        saved = load_watchlist(self.settings.value(self.storage, None), self.catalog)
+        if pair_key(pair) not in {pair_key(p) for p in saved}:
+            if len(saved) >= MAX_WATCH:
+                self.count.setText(f"Watchlist full ({MAX_WATCH}); manage it in Watchlist & alerts.")
+                return
+            saved.append(pair)
+            self.settings.setValue(self.storage, json.dumps([pair_text(p) for p in saved]))
+            self.settings.sync()
+        self.mode.setCurrentIndex(1)
+        self.render()
+
     def choose(self, item):
         pair = item.data(Qt.UserRole)
         if pair:
             self.open_market(pair)
+
+
+def current_balances(controller, bot, scope):
+    """Display balances only from a fresh, current account observation."""
+    if (controller.bot is not bot
+            or (controller.network, controller.account_id) != scope
+            or getattr(controller, "offline", False)):
+        return None, "Offline or retired"
+    records = getattr(bot, "records", None)
+    if records is None:
+        return None, "Unavailable"
+    observation = records.get("balances")
+    if (observation.state != "ready" or observation.observed_at is None
+            or not 0 <= (datetime.now(timezone.utc)-observation.observed_at).total_seconds() <= 120):
+        return None, "Refreshing" if observation.state == "loading" else "Stale / unavailable"
+    return observation.rows, f"Observed {observation.observed_at:%H:%M:%S} UTC"
+
+
+def balance_display(rows, exact):
+    """An absent trustline is not a fabricated zero; duplicate rows fail closed."""
+    if rows is None:
+        return "Unavailable"
+    matches = [row for row in rows if asset_identity(row) == exact]
+    if not matches:
+        return "No trustline" if exact != "XLM" else "Unavailable"
+    if len(matches) != 1:
+        return "Unavailable"
+    row = matches[0]
+    return str(row.get("balance", "Unavailable")) + (
+        " · restricted" if exact != "XLM" and row.get("is_authorized") is not True else "")
+
+
+class WalletBalanceStrip(QFrame):
+    """Persistent XLM and issuer-qualified USDC visibility independent of trade side."""
+    def __init__(self, parent, controller, bot, show_assets):
+        super().__init__(parent)
+        self.controller, self.bot = controller, bot
+        self.scope = (controller.network, controller.account_id)
+        self.setObjectName("dexWalletStrip")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(6, 3, 6, 3)
+        row.setSpacing(6)
+        row.addWidget(label("WALLET", "dexPanelTitle"))
+        self.xlm = label("XLM —", "dexBalance")
+        row.addWidget(self.xlm)
+        self.usdc = QComboBox()
+        self.usdc.setAccessibleName("USDC balance by issuer")
+        self.usdc.setMinimumContentsLength(18)
+        self.usdc.setMaximumWidth(330)
+        self.usdc.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        row.addWidget(self.usdc, 1)
+        self.status = label("Waiting for balance")
+        row.addWidget(self.status, 1)
+        row.addWidget(secondary("All wallet assets", show_assets))
+        self.refresh_button = secondary("Refresh balances", self.request_refresh)
+        row.addWidget(self.refresh_button)
+        self.refresh()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(lambda: self.refresh() if self.isVisible() else None)
+        self.timer.start(1000)
+
+    def request_refresh(self):
+        if (self.controller.bot is self.bot and
+                (self.controller.network,self.controller.account_id)==self.scope
+                and not getattr(self.controller,"offline",False)):
+            self.bot.refresh_public_records()
+        self.refresh()
+
+    def refresh(self):
+        rows, status = current_balances(self.controller, self.bot, self.scope)
+        self.xlm.setText("XLM · " + balance_display(rows, "XLM"))
+        old = self.usdc.currentData()
+        # No code-only aggregation: each issuer gets its own selectable balance.
+        ids = sorted({asset_identity(row) for row in rows or ()
+                      if row.get("asset_code") == "USDC" and row.get("asset_issuer")})
+        entries = [(f"USDC · {balance_display(rows, exact)} · {exact[-6:]}", exact) for exact in ids]
+        if not entries:
+            entries = [("USDC · " + ("Unavailable" if rows is None else "No trustline"), None)]
+        if [(self.usdc.itemText(i), self.usdc.itemData(i)) for i in range(self.usdc.count())] != entries:
+            self.usdc.clear()
+            for name, exact in entries:
+                self.usdc.addItem(name, exact)
+                self.usdc.setItemData(self.usdc.count()-1, exact or name, Qt.ItemDataRole.ToolTipRole)
+            index = self.usdc.findData(old)
+            if index >= 0:
+                self.usdc.setCurrentIndex(index)
+        self.usdc.setToolTip(self.usdc.currentData() or self.usdc.currentText())
+        self.status.setText(status + " · not spendable")
+        self.refresh_button.setEnabled(
+            self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==self.scope
+            and not getattr(self.controller,"offline",False))
 
 
 class OrderTicket(QFrame):
@@ -222,22 +335,33 @@ class OrderTicket(QFrame):
             except (ValueError, InvalidOperation, ArithmeticError):
                 pass
         self.review.setEnabled(valid and self.current())
-        self.balance.setText("Observed wallet balance —")
-        records = getattr(self.bot, "records", None)
-        if self.pair and self.current() and records is not None:
-            observation = records.get("balances")
-            if observation.state == "ready" and observation.observed_at is not None and 0 <= (datetime.now(timezone.utc)-observation.observed_at).total_seconds() <= 120:
-                spending = self.pair[1 if self.side == "buy" else 0]
-                exact = pair_text(self.pair)[1 if self.side == "buy" else 0]
-                rows = [row for row in observation.rows if asset_identity(row) == exact]
-                if len(rows) == 1:
-                    self.balance.setText(f"Observed balance: {rows[0].get('balance','—')} {spending.code}\nNot spendable balance · reserves and liabilities checked at review.")
+        rows, observed = current_balances(self.controller, self.bot, self.scope)
+        if self.pair:
+            exacts = pair_text(self.pair)
+            text=("Observed balances\n" +
+                "\n".join(f"{a.code}: {balance_display(rows, exact)}"
+                          for a, exact in zip(self.pair, exacts)) +
+                "\nNot spendable · checked at review.")
+            if self.balance.text()!=text:
+                self.balance.setText(text)
+            self.balance.setToolTip(pair_tooltip(self.pair))
+        else:
+            self.balance.setText("Observed wallet balance —")
+            self.balance.setToolTip("")
+        # Word-wrapped balance evidence must not be truncated by the splitter.
+        # Re-evaluate when the user resizes a dock or changes font metrics.
+        width=max(155,self.balance.width())
+        height=max(self.balance.minimumSizeHint().height(),self.balance.heightForWidth(width))
+        if self.balance.minimumHeight()!=height:
+            self.balance.setMinimumHeight(height)
         mainnet = self.scope[0] == "mainnet"
         allowed = environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") == "1"
+        signer=getattr(self.controller,"signing_session",None)
+        local=signer is not None and signer.permits(*self.scope)
         self.mode.setText("Offline / retired session" if not self.current() else
                           "Mainnet · review only; submission disabled" if mainnet and not allowed else
-                          "Mainnet · external wallet signature required" if mainnet else
-                          "Testnet · external wallet signature required")
+                          f"{self.scope[0].capitalize()} · local signing enabled; confirm each order" if local else
+                          f"{self.scope[0].capitalize()} · external wallet signature required")
 
     def use_price(self, pair, price):
         if pair == self.pair and self.current():

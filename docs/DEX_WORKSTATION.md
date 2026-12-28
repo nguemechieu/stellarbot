@@ -20,7 +20,7 @@ depth initially and scroll rather than squeeze controls into each other.
 - Buy/Sell opens the existing wallet review dialog; the same exact-asset,
   reserve, trustline, available balance, fee, sequence, expiry, signature and
   outstanding-transaction checks apply. Mainnet submission still requires
-  the existing explicit opt-in and user-signed XDR. Offline and retired
+  the existing explicit opt-in and user-confirmed exact signed XDR, using the optional time-limited local session or an external wallet. Offline and retired
   sessions cannot open the ticket for execution.
 - The activity dock distinguishes public recent market trades from the
   account's open offers, its recent trade history and wallet assets.
@@ -32,3 +32,14 @@ depth initially and scroll rather than squeeze controls into each other.
 No financial operation is submitted by selecting a market, a chart, a book
 price, or the order ticket. The public login flow, original frame identifiers,
 SmartBot and mainnet/autonomous execution gates are unchanged.
+
+The desk now uses a compact amber-accented terminal header and Market desk,
+Chart focus, and Order flow presets. The watchlist includes the selected
+completed candle window and a bounded **Watch selected market** action.
+The persistent wallet strip shows native XLM and each USDC issuer separately,
+regardless of the current market or Buy/Sell direction. Use **All wallet assets**
+to open the original account table or **Refresh balances** to refresh the
+existing account observation. The ticket shows both legs of the selected pair.
+These are observed balances, never spendable amounts; missing trustlines,
+provider failure, stale evidence, and actual zero are distinct. A refreshed
+trustline catalog is discovered without changing the active chart or ticket.

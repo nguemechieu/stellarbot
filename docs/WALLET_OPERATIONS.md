@@ -15,9 +15,9 @@ SmartBot's research-only order execution. Public login grants no signing authori
    the canonical constant-product pool (30 basis points pool trading fee), not a
    new smart contract. A new pool-share trustline and deposit are atomic.
 4. Review exact assets, amounts, fees, reserves, network, hash and 10-minute expiry.
-   Copy unsigned XDR and sign it with a trusted external wallet supporting XDR.
-   Never paste a seed into StellarBot, chat or GitHub.
-5. Submit through the wallet or paste its signed XDR into StellarBot. The signed
+   Select **Authorize & submit with session** if you explicitly enabled local signing at login, or copy unsigned XDR for a trusted external wallet.
+   Never enter a secret in an operation dialog, chat or GitHub.
+5. Confirm local submission, submit through the wallet, or paste its signed XDR into StellarBot. The signed
    transaction must match the prepared hash exactly and contain a signature.
    Horizon verifies authorization, current sequence, balances and issuer controls.
    App submission requires a separate affirmative confirmation. No automatic retry.
@@ -61,7 +61,21 @@ Official Stellar references:
 
 The account pool table also shows observed pool-share ownership percentage and proportional reserve estimates, without displaying full issuer addresses in the primary asset labels.
 
-These controls share the same external signing, explicit submission, expiry and
+These controls share the same local-session or external signing, explicit submission, expiry and
 confirmation workflow. Realized fees and price-divergence loss cannot be
 calculated from a current reserve snapshot alone; historical position evidence
 is required and is not claimed here.
+
+
+## Sign in once (optional)
+
+At login, enter the matching secret and check **Enable local signing for 15 minutes**.
+The header shows time remaining; **Lock signing** immediately revokes it.
+Expiry, logout, and account/network changes revoke authority. All supported
+manual trustline, pool and limit-offer dialogs use the same session, with a
+separate confirmation of each reviewed hash. A fresh account sequence and
+master-key threshold check occurs before local submission. Multisignature or
+unsupported operations require an external wallet. Nothing is automatically
+submitted or retried. Payment review and automated bots remain non-executing.
+The private key is in process memory only, not a guarantee against malware,
+memory dumps or swap. Use a trusted external wallet for substantial funds.

@@ -140,7 +140,8 @@ def test_compact_terminal_preserves_ticket_and_chart(modern):
                 and all(control.height()>=control.minimumSizeHint().height()
                         and control.height()>=control.minimumHeight()
                         for control in (view.ticket.buy,view.ticket.sell,view.ticket.quantity,view.ticket.price,view.ticket.review))
-                and view.ticket.rect().contains(view.ticket.review.geometry()))
+                and view.ticket.rect().contains(view.ticket.review.geometry())
+                and view.ticket.balance.height()>=view.ticket.balance.heightForWidth(view.ticket.balance.width()))
     pump(app,controls_fit)
     # Exercise more demanding native font metrics and ensure the review action
     # remains visible and fully reachable rather than merely making a test pass.
@@ -166,3 +167,91 @@ def test_compact_terminal_preserves_ticket_and_chart(modern):
     assert view.activity.isHidden()
     view.dock_toggle.click()
     assert not view.activity.isHidden()
+
+
+def test_wallet_balances_visible_independent_of_side_and_issuer(modern):
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.offline=False
+    try:
+        rows=[
+            {"asset_type":"native","balance":"42.0000000"},
+            {"asset_type":"credit_alphanum4","asset_code":"USDC","asset_issuer":I,
+             "is_authorized":True,"balance":"12.3456789"},
+            {"asset_type":"credit_alphanum4","asset_code":"USDC","asset_issuer":B,
+             "is_authorized":False,"balance":"7.0000000"},
+        ]
+        window.bot.records.ready("balances",rows)
+        view.wallet_balances.refresh()
+        assert "42.0000000" in view.wallet_balances.xlm.text()
+        entries=[(view.wallet_balances.usdc.itemText(i),view.wallet_balances.usdc.itemData(i))
+                 for i in range(view.wallet_balances.usdc.count())]
+        assert len(entries)==2
+        assert any("12.3456789" in text and exact=="USDC:"+I for text,exact in entries)
+        assert any("7.0000000" in text and "restricted" in text and exact=="USDC:"+B for text,exact in entries)
+        pair=(Asset.native(),Asset("USDC",I))
+        window.offline=True
+        view.open_market(pair)
+        window.offline=False
+        for side in ("buy","sell"):
+            view.ticket.set_side(side)
+            assert "12.3456789" in view.ticket.balance.text()
+            assert "42.0000000" in view.ticket.balance.text()
+            assert "7.0000000" not in view.ticket.balance.text()
+        view._preset("chart")
+        assert view.ticket.isHidden() and view.markets.isHidden()
+        assert not view.wallet_balances.isHidden()
+        view._show_wallet_assets()
+        assert view.activity.tabText(view.activity.currentIndex())=="Wallet assets"
+        assert not view.activity.isHidden()
+        view._preset("desk")
+        assert not view.ticket.isHidden() and not view.markets.isHidden() and not view.depth.isHidden()
+        window.bot.records.unavailable("balances")
+        view.wallet_balances.refresh()
+        view.ticket.refresh_ticket()
+        assert "12.3456789" not in view.ticket.balance.text()
+        assert "Unavailable" in view.wallet_balances.usdc.currentText()
+        assert "42.0000000" not in view.wallet_balances.xlm.text()
+        window.bot.records.ready("balances",[rows[0]])
+        view.wallet_balances.refresh()
+        assert "No trustline" in view.wallet_balances.usdc.currentText()
+    finally:
+        window.offline=True
+
+
+def test_wallet_catalog_reloads_without_mutating_active_ticket(modern):
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    original=view.ticket.pair
+    view.ticket.quantity.setText("2")
+    view.ticket.price.setText("1.5")
+    new=(Asset.native(), Asset("USDC",I))
+    window.bot._create_trading_pairs=lambda:[original,new]
+    # A visible desk picks up newly-authorized trustlines.
+    window.show()
+    view.show()
+    app.processEvents()
+    view._refresh_catalog()
+    assert new in view._pairs
+    assert view.ticket.pair==original
+    assert view.ticket.quantity.text()=="2" and view.ticket.price.text()=="1.5"
+
+
+def test_wallet_balance_scope_and_stale_zero_distinction(modern):
+    from src.modules.frames.dex_terminal_panels import current_balances, balance_display
+    from src.modules.engine.workspace_records import RecordObservation
+    app,window=modern
+    bot=window.bot
+    scope=(window.network,window.account_id)
+    window.offline=False
+    try:
+        row={"asset_type":"native","balance":"0.0000000"}
+        bot.records.ready("balances",[row])
+        assert balance_display(current_balances(window,bot,scope)[0],"XLM")=="0.0000000"
+        assert current_balances(window,bot,("mainnet",window.account_id))[0] is None
+        bot.records._values["balances"]=RecordObservation("ready",(row,),datetime(2000,1,1,tzinfo=timezone.utc))
+        assert current_balances(window,bot,scope)[0] is None
+        assert balance_display(None,"XLM")=="Unavailable"
+        assert balance_display([row,row],"XLM")=="Unavailable"
+    finally:
+        window.offline=True
