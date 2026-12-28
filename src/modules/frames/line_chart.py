@@ -1,6 +1,7 @@
 import pandas as pd
-from PySide6.QtWidgets import QVBoxLayout, QWidget, QPushButton, QFileDialog, QHBoxLayout
+from PySide6.QtWidgets import QVBoxLayout, QWidget, QHBoxLayout
 from src.modules.frames.chart_canvas import MarketCanvas
+from src.modules.frames.workspace_ui import secondary
 
 
 class LineChart(QWidget):
@@ -9,9 +10,6 @@ class LineChart(QWidget):
     def __init__(self, parent=None, controller=None, df=None):
         """Initialize the line chart widget."""
         super().__init__(parent)
-        self.setGeometry(
-            0, 0,1530,780
-        )
         # Ensure the 'Date' column is in datetime format before setting it as the index
         self.controller = controller
         self.canvas = None
@@ -29,18 +27,22 @@ class LineChart(QWidget):
         """Set up the UI with buttons and chart."""
         # Create layout for the widget
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(3,3,3,3)
+        layout.setSpacing(3)
 
         # Create toolbar layout for buttons
         toolbar = QHBoxLayout()
 
         # Buttons for chart management
-        refresh_button = QPushButton("Refresh Data", self)
+        refresh_button = secondary("Redraw")
         refresh_button.clicked.connect(self.refresh_chart)
         toolbar.addWidget(refresh_button)
 
-        save_button = QPushButton("Save Chart", self)
+        save_button = secondary("Save")
+        save_button.setAccessibleName("Save chart image")
         save_button.clicked.connect(self.save_chart)
         toolbar.addWidget(save_button)
+        toolbar.addStretch()
 
         layout.addLayout(toolbar)
 

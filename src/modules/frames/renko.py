@@ -1,7 +1,8 @@
 from PySide6 import QtWidgets
-from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout
 import pandas as pd
 from src.modules.frames.chart_canvas import MarketCanvas
+from src.modules.frames.workspace_ui import secondary
 
 
 def add_chart():
@@ -23,9 +24,6 @@ class Renko(QtWidgets.QWidget):
         self.canvas = None
         self.fig = None
         self.controller = controller
-        self.setGeometry(
-            0, 0,1530,780
-        )
         # Ensure the 'Date' column is in datetime format
         self.df = pd.DataFrame(df)
         if 'Date' not in self.df:
@@ -39,20 +37,24 @@ class Renko(QtWidgets.QWidget):
     def setup_ui(self):
         """Set up the UI with buttons and chart."""
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(3,3,3,3)
+        layout.setSpacing(3)
 
         # Toolbar layout for buttons
         toolbar = QHBoxLayout()
         layout.addLayout(toolbar)
 
         # Refresh Button
-        refresh_button = QPushButton("Refresh Data", self)
+        refresh_button = secondary("Redraw")
         refresh_button.clicked.connect(self.refresh_chart)
         toolbar.addWidget(refresh_button)
 
         # Save Button
-        save_button = QPushButton("Save Chart", self)
+        save_button = secondary("Save")
+        save_button.setAccessibleName("Save chart image")
         save_button.clicked.connect(self.save_chart)
         toolbar.addWidget(save_button)
+        toolbar.addStretch()
 
         # Create the Renko chart
         self.create_renko_chart(layout)

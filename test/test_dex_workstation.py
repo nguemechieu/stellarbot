@@ -429,3 +429,151 @@ def test_floating_non_execution_panels_preserve_scope_redock_and_geometry(modern
     assert restored.splitter.indexOf(restored.markets)==0
     assert restored.splitter.indexOf(restored.market_flow)==2
     assert restored.ticket is not original and not restored.ticket.review.isEnabled()
+
+
+def test_all_desk_panels_can_float_without_copied_sessions(modern,monkeypatch):
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.resize(1440,900)
+    window.show()
+    app.processEvents()
+    view._preset("desk")
+    ticket=view.ticket
+    pair=ticket.pair
+    runner=ticket.runner
+    ticket.quantity.setText("2")
+    ticket.price.setText("1.5")
+    original_activity=view.activity
+    original_chart=view.notebook.currentWidget().chart_widget
+    for name,widget in (("notebook",view.notebook),("ticket",ticket),("activity",original_activity),
+                        ("markets",view.markets),("depth",view.market_flow)):
+        view._float_actions[name][0].trigger()
+        dialog,actual,_,_,_=view._floating[name]
+        assert actual is widget and widget.window() is dialog
+        assert dialog.panel_scroll.widget() is widget
+        assert view._float_actions[name][0].text().startswith("Dock ")
+        assert view._panel_actions[name].isChecked()
+    app.processEvents()
+    assert view.notebook.currentWidget().chart_widget is original_chart
+    assert view.ticket.runner is runner and view.ticket.pair==pair
+    assert ticket.quantity.text()=="2" and ticket.price.text()=="1.5"
+    assert not ticket.review.isEnabled()  # floating never grants signing authority
+    calls=[]
+    monkeypatch.setattr(runner,"start",lambda **kw:(calls.append(kw),True)[1])
+    window.offline=False
+    monkeypatch.setattr(window,"signing_session",SimpleNamespace(permits=lambda *_:True,permits_manual_order=lambda *_:True))
+    try:
+        ticket.set_side("sell")
+        ticket.review.click()
+        assert calls==[{"terms":("sell",*pair_text(pair),"2","1.5")}]
+    finally:
+        window.offline=True
+    activity_dialog=view._floating["activity"][0]
+    view.activity.setCurrentIndex(2)
+    assert view.activity.widget(2).layout().count()==1
+    activity_dialog.close()
+    app.processEvents()
+    assert view.dock.indexOf(original_activity)==1
+    view._preset("desk")
+    assert not view._floating
+    assert view.splitter.indexOf(ticket)==3
+    assert view.ticket.runner is runner
+    assert view.ticket.quantity.text()=="2"
+    # Account workspace navigation retires every native child window.
+    view._toggle_floating("ticket")
+    view._toggle_floating("notebook")
+    view._toggle_floating("activity")
+    dialogs=[entry[0] for entry in view._floating.values()]
+    window.show_frame("Preferences")
+    app.processEvents()
+    from shiboken6 import isValid
+    assert all(not isValid(d) or not d.isVisible() for d in dialogs)
+
+
+def test_chart_tabs_can_reorder_and_individually_detach(modern):
+    from stellarbot_app.workspace_preferences import WorkspacePreferences
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.show()
+    view._preset("desk")
+    app.processEvents()
+    first=view.notebook.currentWidget()
+    view.open_market((Asset.native(),Asset("TEST",B)))
+    second=view.notebook.currentWidget()
+    assert first is not second
+    original_pair=view.ticket.pair
+    view.ticket.quantity.setText("2")
+    chart=first.chart_widget
+    view._toggle_chart_window(first)
+    dialog,area,_=view._floating_charts[first]
+    assert area.widget() is chart and chart.window() is dialog
+    # A secondary chart never silently redirects a prepared ticket.
+    assert view.ticket.pair==original_pair and view.ticket.quantity.text()=="2"
+    view._toggle_chart_window(second)
+    assert len(view._floating_charts)==2
+    view._select_floating_market(first)
+    assert view.ticket.pair==first.pair and not view.ticket.quantity.text()
+    # Dragging tabs changes only deck order, including detached chart placeholders.
+    view.notebook.tabBar().moveTab(view.notebook.indexOf(first),1)
+    assert view.notebook.widget(1) is first
+    prefs=WorkspacePreferences.from_controller(window)
+    assert prefs.get("charts")[1]["pair"]==list(pair_text(first.pair))
+    dialog.close()
+    app.processEvents()
+    assert first not in view._floating_charts and chart.parentWidget() is first
+    view.remove_chart_index(view.notebook.indexOf(second))
+    assert second not in view._floating_charts
+    assert view.notebook.count()==1
+    assert prefs.get("float_chart_geometry")
+    view._toggle_active_chart()
+    child=view._floating_charts[first][0]
+    window.show_frame("Preferences")
+    app.processEvents()
+    from shiboken6 import isValid
+    assert not isValid(child) or not child.isVisible()
+
+
+def test_docked_panel_order_persists_and_reset_restores_defaults(modern):
+    from stellarbot_app.workspace_preferences import WorkspacePreferences
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.show()
+    view._preset("desk")
+    view._move_actions["ticket",-1].trigger()
+    view._move_actions["ticket",-1].trigger()
+    expected=["markets","ticket","notebook","depth"]
+    assert view._panel_order()==expected
+    assert WorkspacePreferences.from_controller(window).get("desk_panel_order")==expected
+    initial=view.ticket
+    view._toggle_floating("ticket")
+    assert not view._move_actions["notebook",1].isEnabled()
+    view._dock_panel("ticket")
+    assert view._panel_order()==expected and initial is view.ticket
+    window.show_frame("Preferences")
+    window.show_frame("Home")
+    restored=window.current_frame.tab_widget.currentWidget().layout().itemAt(0).widget()
+    assert restored._panel_order()==expected
+    restored._preset("chart")
+    restored._preset("desk")
+    assert restored._panel_order()==expected
+    restored._reset_panel_layout()
+    assert restored._panel_order()==["markets","notebook","depth","ticket"]
+
+
+
+def test_dragged_derived_chart_before_source_restores_exact_order(modern):
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    source=view.notebook.currentWidget()
+    view.update_chart_type("line")
+    view.add_chart()
+    derived=view.notebook.currentWidget()
+    assert derived.kind=="line" and source.kind=="candle"
+    view.notebook.tabBar().moveTab(view.notebook.indexOf(derived),0)
+    selected=source.pair
+    window.show_frame("Preferences")
+    window.show_frame("Home")
+    restored=window.current_frame.tab_widget.currentWidget().layout().itemAt(0).widget()
+    assert [restored.notebook.widget(i).kind for i in range(restored.notebook.count())]==["line","candle"]
+    assert restored.notebook.currentWidget().kind=="line"
+    assert restored.ticket.pair==selected

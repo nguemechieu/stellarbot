@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import json
 import pandas as pd
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout,QFrame,QComboBox,QCheckBox,QScrollArea
+from PySide6.QtWidgets import QHBoxLayout,QFrame,QComboBox,QCheckBox,QScrollArea,QMenu
 from src.modules.frames.chart_canvas import MarketCanvas
 from src.modules.frames.workspace_ui import style_layout,label,secondary,status_message,LatestQuery
 from stellar_sdk import Asset
@@ -36,8 +36,8 @@ class DexTradingChart(QFrame):
     def _init_ui(self):
         layout=style_layout(self)
         if self.embedded_ticket:
-            layout.setContentsMargins(6,6,6,6)
-            layout.setSpacing(5)
+            layout.setContentsMargins(3,3,3,3)
+            layout.setSpacing(3)
         controls=QHBoxLayout()
         self.interval=QComboBox()
         for name,sec in (("5m",300),("15m",900),("1h",3600),("4h",14400),("1d",86400)):
@@ -45,12 +45,19 @@ class DexTradingChart(QFrame):
         self.interval.setCurrentIndex(self.interval.findData(self.preferences.get("candle_interval",3600)))
         self.interval.currentIndexChanged.connect(self._interval_changed)
         controls.addWidget(self.interval)
-        controls.addWidget(secondary("Refresh",self._refresh_data))
-        controls.addWidget(secondary("Zoom +",lambda:self._zoom_chart(.8)))
-        controls.addWidget(secondary("Zoom −",lambda:self._zoom_chart(1.2)))
-        controls.addWidget(secondary("Reset",self.canvas.reset_view))
-        tools=QHBoxLayout()
-        tools.addWidget(secondary("Save chart",self._save_chart))
+        refresh=secondary("↻",self._refresh_data)
+        refresh.setAccessibleName("Refresh chart data")
+        refresh.setToolTip("Refresh completed candle data")
+        controls.addWidget(refresh)
+        options=secondary("Chart")
+        options.setAccessibleName("Chart view controls")
+        menu=QMenu(options)
+        options.setMenu(menu)
+        menu.addAction("Zoom in",lambda:self._zoom_chart(.8))
+        menu.addAction("Zoom out",lambda:self._zoom_chart(1.2))
+        menu.addAction("Reset zoom",self.canvas.reset_view)
+        menu.addAction("Save chart image",self._save_chart)
+        controls.addWidget(options)
         self.indicators=QCheckBox("EMA / SMA")
         self.indicators.setChecked(self.preferences.get("indicators",True))
         self.canvas.show_indicators=self.indicators.isChecked()
@@ -59,11 +66,10 @@ class DexTradingChart(QFrame):
         self.volume.setChecked(self.preferences.get("volume",True))
         self.canvas.show_volume=self.volume.isChecked()
         self.volume.toggled.connect(self._toggle_volume)
-        tools.addWidget(self.indicators)
-        tools.addWidget(self.volume)
-        tools.addStretch()
+        controls.addWidget(self.indicators)
+        controls.addWidget(self.volume)
+        controls.addStretch()
         layout.addLayout(controls)
-        layout.addLayout(tools)
         if self.embedded_ticket:
             layout.addWidget(self.canvas,1)
         else:
