@@ -9,6 +9,8 @@ The installed `stellarbot` command has two independent paths:
 
 The release package contains only the supported modules. Legacy `src/` remains for incremental remediation and does not constitute shipped functionality. The prior engine's unbounded loops, raw signing, plaintext credentials and unsafe pickle loading are not permitted in the candidate. No private keys are accepted by its public account UI. The credential rotation and incident checklist is in [SECURITY.md](../SECURITY.md).
 
+- **Market data:** `stellarbot market-data` uses a bounded read-only Horizon adapter with fixed network roots, exact assets, ledger bounds, aligned half-open pages, continuity validation and response/dataset hashes. It publishes a compatible local dataset only when all expected buckets are present; no credentials or wallet access. See [MARKET_DATA.md](MARKET_DATA.md).
+
 ## Development workflow
 
 1. Work on a feature branch based on `dev`.

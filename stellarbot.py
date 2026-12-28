@@ -11,6 +11,9 @@ def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] == "research":
         return research_main(arguments[1:])
+    if arguments and arguments[0] == "market-data":
+        from stellarbot_app.market_data_cli import main as market_data_main
+        return market_data_main(arguments[1:])
     args = parser.parse_args(arguments)
     if args.version:
         try:

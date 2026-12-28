@@ -31,6 +31,10 @@ The smoke test opens and closes the GUI without internet or financial operations
 
 Select **Open Paper Research** on the desktop to load a local dataset, set the cutoff and risk parameters, run/cancel the experiment, review equity and drawdown, and export the full report. You can also run `stellarbot research --help` to evaluate a local issuer-qualified candle dataset with funded-only, next-candle-open simulated execution. The [research guide](docs/RESEARCH.md) describes the dataset schema, exact accounting and risk controls, and the [architecture guide](docs/ARCHITECTURE.md) documents the supported entrypoints and validation pipeline.
 
+## Historical market data
+
+Use `stellarbot market-data --help` to import an exact Stellar asset pair from Horizon, with public network and retained-ledger validation, complete candle coverage, and a dataset hash/coverage receipt. Incomplete or unsupported windows produce a blocked receipt and no dataset. Open the generated JSON in Paper Research. See [market data guide](docs/MARKET_DATA.md).
+
 ## Release gate
 
 CI must pass regression tests, dependency audit, packaging checks, and clean-wheel GUI startup. A future trading release additionally requires issuer-qualified instrument selection, completed candles, funded-spot constraints, explicit time-scoped signing, reconciliation and failure recovery, real isolated Testnet evidence and an independent security review. No public release or upload is performed automatically by this draft.
