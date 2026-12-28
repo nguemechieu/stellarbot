@@ -4,7 +4,9 @@ Open **Activity → Transactions → Execution monitor** (also available in Acti
 reviewed Stellar Classic transaction on its exact network and source account.
 The existing wallet-operation journal stays authoritative. Copying unsigned XDR
 is recorded as exported, not submitted; explicitly clicking Submit and
-confirming it is recorded as a submission request, not as settlement.
+confirming it is recorded as a submission request, not as settlement. In the RC3
+candidate direct local Buy/Sell, a deliberate Place click replaces a separate
+review confirmation; only the internally verified order may be dispatched.
 
 The monitor performs read-only, bounded Horizon queries every twelve seconds
 while the dialog is open and an unresolved hash exists. Pause or close it
