@@ -6,7 +6,7 @@ import json
 from PySide6.QtCore import Qt, QTimer, QSettings
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QComboBox,
-    QPushButton, QTabWidget, QWidget, QLayout, QSizePolicy, QMessageBox,
+    QPushButton, QTabWidget, QWidget, QLayout, QSizePolicy, QMessageBox, QDialog,
 )
 
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
@@ -205,6 +205,21 @@ class WalletBalanceStrip(QFrame):
             and not getattr(self.controller,"offline",False))
 
 
+ORDER_TICKET_STYLE = """
+QFrame#dexPanel { background:#111820; border:1px solid #35414F; border-radius:8px; }
+QLabel#dexPanelTitle { color:#FFB44B; font-size:12px; font-weight:700; }
+QLabel#workspaceSubtitle { color:#B7C8DA; }
+QLabel#workspaceChip { padding:7px 9px; border-radius:5px; }
+QPushButton#dexBuySide { background:#173C38; color:#C9F8E7; border:1px solid #377E70; }
+QPushButton#dexBuySide:checked { background:#147961; color:#FFFFFF; border:2px solid #80EBD8; }
+QPushButton#dexSellSide { background:#472D3A; color:#FBE0E4; border:1px solid #956171; }
+QPushButton#dexSellSide:checked { background:#A74458; color:#FFFFFF; border:2px solid #F6A9B6; }
+QPushButton[side="buy"] { background:#116F59; color:#F3FFFA; }
+QPushButton[side="sell"] { background:#9D4052; color:#FFF4F6; }
+QPushButton[side]:disabled { background:#23374C; color:#A7BCD0; }
+"""
+
+
 class OrderTicket(QFrame):
     """One exact-pair Market/Limit ticket shared by trading entry points."""
     def __init__(self, parent, controller, bot):
@@ -221,6 +236,8 @@ class OrderTicket(QFrame):
         self.setMinimumWidth(228)
         self.setMaximumWidth(350)
         layout = panel(self, "Order ticket")
+        # Standalone OrderBook and candle tickets must share the integrated desk styling.
+        self.setStyleSheet(ORDER_TICKET_STYLE)
         # Propagate explicit form minimums through the nested splitters.
         layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.market = label("Select market", "workspaceChip")
@@ -533,7 +550,8 @@ class OrderTicket(QFrame):
         elif self.quote_request is not None and self.order_type.currentData()=="market":
             reason="Reading the current market price…"
         self.review.setEnabled(valid and online and local and not pending and not journal_error)
-        self.blocker.setText(reason or "Ready to place · balances, reserves and fees checked before submission.")
+        status_message(self.blocker,reason or "Ready to place · balances, reserves and fees checked before submission.",
+                       "unavailable" if (journal_error or pending or not online) else "idle" if reason else "ready")
         self.review.setToolTip(self.blocker.text())
         self.mode.setText(f"{self.scope[0].capitalize()} · {'Trading enabled' if local else 'Watch-only'}")
         self.reconnect.setVisible(online and not local and not pending and callable(getattr(self.controller,"logout",None)))
@@ -547,7 +565,14 @@ class OrderTicket(QFrame):
             "Sign out of this local session? Running bots stop; existing ledger offers remain open. Reconnect with trading enabled.",
             QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
-            self.controller.logout()
+            controller=self.controller
+            # Close standalone order modal before retiring its parent workspace.
+            top=self.window()
+            if isinstance(top,QDialog):
+                top.reject()
+                QTimer.singleShot(0,controller.logout)
+            else:
+                controller.logout()
 
     def open_pending(self):
         if not self.current():
