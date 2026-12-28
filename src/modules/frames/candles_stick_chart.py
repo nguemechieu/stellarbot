@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import json
 import pandas as pd
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout,QFrame,QPushButton,QLineEdit,QComboBox
+from PySide6.QtWidgets import QHBoxLayout,QFrame,QPushButton,QLineEdit,QComboBox,QCheckBox
 from src.modules.frames.chart_canvas import MarketCanvas
 from src.modules.frames.workspace_ui import style_layout,label,secondary,status_message,LatestQuery
 from stellar_sdk import Asset
@@ -21,6 +21,8 @@ class DexTradingChart(QFrame):
         self.base_asset,self.counter_asset=pair or (Asset.native(),self.bot.buying)
         self.df=pd.DataFrame()
         self.canvas=MarketCanvas(self.df,"candle",self)
+        if self.counter_asset is not None:
+            self.canvas.market=f"{self.base_asset.code}/{self.counter_asset.code}"
         self.query=LatestQuery(self)
         self.query.ready.connect(self._complete)
         self._init_ui()
@@ -41,7 +43,16 @@ class DexTradingChart(QFrame):
         controls.addWidget(secondary("Refresh",self._refresh_data))
         controls.addWidget(secondary("Zoom +",lambda:self._zoom_chart(.8)))
         controls.addWidget(secondary("Zoom −",lambda:self._zoom_chart(1.2)))
+        controls.addWidget(secondary("Reset",self.canvas.reset_view))
         controls.addWidget(secondary("Save chart",self._save_chart))
+        self.indicators=QCheckBox("EMA / SMA")
+        self.indicators.setChecked(True)
+        self.indicators.toggled.connect(self._toggle_indicators)
+        self.volume=QCheckBox("Volume")
+        self.volume.setChecked(True)
+        self.volume.toggled.connect(self._toggle_volume)
+        controls.addWidget(self.indicators)
+        controls.addWidget(self.volume)
         controls.addStretch()
         layout.addLayout(controls)
         layout.addWidget(self.canvas,1)
@@ -60,6 +71,14 @@ class DexTradingChart(QFrame):
         layout.addWidget(self.status_label)
         self.review_status=label("Order review only · no signing authority")
         layout.addWidget(self.review_status)
+
+    def _toggle_indicators(self, enabled):
+        self.canvas.show_indicators=enabled
+        self.canvas.update()
+
+    def _toggle_volume(self, enabled):
+        self.canvas.show_volume=enabled
+        self.canvas.update()
 
     def _refresh_data(self):
         if self.counter_asset is None:
