@@ -1,6 +1,10 @@
 # Security and incident response
 
-This is a development release candidate, not a live trading release. Its original Login and Home workspace use public Stellar data. A masked optional key field verifies the matching public key locally, clears the input immediately, and never sends or persists the seed. That check is not proof of current on-chain signing authority. No private signing key is retained by the controller or bot, and no transaction is built or submitted.
+This is a development release candidate, not a live trading release. Public login is read-only. A masked optional key field checks the matching public key locally; the input is cleared immediately and the seed is never sent or persisted. If the user explicitly opts in, a matching keypair is retained only by a desktop session signer, for at most 15 minutes. Logout, Lock signing, account/network change and expiry revoke it. The bot and research engine remain public-key only.
+
+Every supported manual Classic wallet operation still requires exact review and explicit confirmation. The signer checks source, network, hash, operation allowlist and expiry; a fresh Horizon preflight checks account sequence and master-key threshold before app submission. The pending-hash journal and Mainnet opt-in are unchanged. Unsupported/multisignature transactions require an external wallet. The application does not automatically sign or submit any trade.
+
+This is software signing in process memory, not hardware-backed storage or guaranteed memory zeroization. A compromised computer, debugger, malware, crash dump or swap may expose memory. Prefer an external hardware or trusted wallet for significant funds. Never use a previously exposed seed. No live transactions have been performed by these tests.
 
 ## Historical exposure
 

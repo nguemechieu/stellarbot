@@ -108,6 +108,10 @@ class StellarBot(QMainWindow):
         self._closing = False
         self.network = None
         self.account_snapshot = None
+        self.signing_session = None
+        self.signing_timer = QtCore.QTimer(self)
+        self.signing_timer.timeout.connect(self.signing_remaining)
+        self.signing_timer.start(1000)
         self.research_window = None
         self._retired_research = []
         from stellarbot_app.research import ResearchConfig
@@ -237,19 +241,41 @@ class StellarBot(QMainWindow):
     # ============================================================
     # Bot Control
     # ============================================================
-    def open_account(self, snapshot):
+    def open_account(self, snapshot, *, signing_session=None):
         """A verified public account opens the original Home frame."""
         self.logout(show_login=False)
         self.account_id, self.network = snapshot.account_id, snapshot.network
         self.account_snapshot = snapshot
         self.bot = self.bot_factory(self, snapshot=snapshot)
         self.server = self.bot.server
+        if signing_session is not None:
+            if signing_session.permits(self.network,self.account_id):
+                self.signing_session=signing_session
+            else:
+                signing_session.revoke()
         self.server_msg = {"status": "STOPPED", "info": f"{self.network} · public account", "message": "Live signing not authorized", "error": ""}
         self.show_frame("Home")
         if not self.offline:
             self.bot.refresh_public_records()
 
+    def signing_remaining(self):
+        session=self.signing_session
+        if session is None:
+            return 0
+        if not session.permits(self.network,self.account_id):
+            self.revoke_signing()
+            return 0
+        return session.remaining()
+
+    def revoke_signing(self):
+        if self.signing_session is not None:
+            self.signing_session.revoke()
+            self.signing_session=None
+
     def logout(self, *, show_login=True):
+        self.revoke_signing()
+        if isinstance(getattr(self,"current_frame",None),login.Login):
+            self.current_frame.revoke_pending_signing()
         if self.bot is not None:
             self.bot.close_session()
         self.bot = None
@@ -322,6 +348,8 @@ class StellarBot(QMainWindow):
         if name == "Home" and self.bot is None:
             name, frame_class = "Login", login.Login
         if self.current_frame:
+            if isinstance(self.current_frame,login.Login):
+                self.current_frame.revoke_pending_signing()
             old = self.takeCentralWidget()
             if old is not None:
                 old.deleteLater()

@@ -11,7 +11,7 @@ from src.modules.frames.heikin_ashi import HeikinAshi
 from src.modules.frames.line_chart import LineChart
 from src.modules.frames.renko import Renko
 from src.modules.frames.workspace_ui import style_layout,header,label,secondary,status_message
-from src.modules.frames.dex_terminal_panels import MarketRail, OrderTicket, RecentTrades
+from src.modules.frames.dex_terminal_panels import MarketRail, OrderTicket, RecentTrades, WalletBalanceStrip
 
 
 class Charts(QFrame):
@@ -41,7 +41,16 @@ class Charts(QFrame):
         layout.setContentsMargins(8,8,8,8)
         layout.setSpacing(7)
         self.setStyleSheet("""
-            QFrame#dexPanel { background:#142337; border:1px solid #31465D; border-radius:8px; }
+            QFrame#dexPanel { background:#111820; border:1px solid #35414F; border-radius:2px; }
+            QFrame#dexWalletStrip { background:#141C26; border:1px solid #35414F; border-radius:2px; }
+            QLabel#dexTerminalTitle { font-size:18px; font-weight:700; color:#FFB44B; }
+            QLabel#dexPanelTitle { font-size:12px; font-weight:700; color:#FFB44B; }
+            QLabel#dexBalance, QLabel#dexMarketSummary { color:#F1F5F9; font-weight:600; }
+            QLabel#workspaceChip { padding:4px 7px; border-radius:3px; }
+            QTabBar::tab { background:#1B2838; color:#DCE8F5; border:1px solid #3C4B5A; padding:5px 8px; }
+            QTabBar::tab:selected { background:#15446A; color:#FFFFFF; border-color:#7097BB; }
+            QPushButton[secondary="true"] { border-radius:3px; }
+            QPushButton[dexPreset="true"] { background:#FFB44B; color:#17202A; }
             QPushButton[side="buy"] { background:#116F59; color:#F3FFFA; }
             QPushButton[side="sell"] { background:#9D4052; color:#FFF4F6; }
             QPushButton[side]:disabled { background:#23374C; color:#8DA4B9; }
@@ -53,14 +62,16 @@ class Charts(QFrame):
         title=QHBoxLayout()
         identity=QVBoxLayout()
         identity.setSpacing(1)
-        identity.addWidget(label("Stellar DEX", "workspaceHeading"))
-        identity.addWidget(label("Native order book · spot trading workstation"))
+        identity.addWidget(label("TRADING TERMINAL · STELLAR", "dexTerminalTitle"))
+        identity.addWidget(label("Native order book · funded spot only"))
         title.addLayout(identity,1)
         account=controller.account_id
         self.session_label=label(f"{controller.network.upper()} · SPOT", "workspaceChip")
         self.session_label.setToolTip(account)
         title.addWidget(self.session_label)
         layout.addLayout(title)
+        self.wallet_balances=WalletBalanceStrip(self,controller,self.bot,self._show_wallet_assets)
+        layout.addWidget(self.wallet_balances)
         toolbar=QHBoxLayout()
         self.assets_combobox1=QtWidgets.QComboBox()
         self.assets_combobox2=QtWidgets.QComboBox()
@@ -79,6 +90,14 @@ class Charts(QFrame):
         toolbar.addWidget(secondary("Sync",self.sync_all_charts))
         toolbar.addWidget(secondary("Reverse pair",self._reverse))
         layout.addLayout(toolbar)
+        controls=QHBoxLayout()
+        self.desk_preset=secondary("Market desk",lambda:self._preset("desk"))
+        self.chart_preset=secondary("Chart focus",lambda:self._preset("chart"))
+        self.flow_preset=secondary("Order flow",lambda:self._preset("flow"))
+        for button in (self.desk_preset,self.chart_preset,self.flow_preset):
+            controls.addWidget(button)
+        controls.addStretch(1)
+        layout.addLayout(controls)
         controls=QHBoxLayout()
         self.markets_toggle=secondary("Hide markets",lambda:self._toggle_panel(self.markets,self.markets_toggle,"markets"))
         controls.addWidget(self.markets_toggle)
@@ -144,6 +163,10 @@ class Charts(QFrame):
         self.add_chart()
         self._active_market()
         self._compact=False
+        self._catalog_signature=tuple(pair_key(pair) for pair in self.bot._create_trading_pairs())
+        self.catalog_timer=QtCore.QTimer(self)
+        self.catalog_timer.timeout.connect(self._refresh_catalog)
+        self.catalog_timer.start(3000)
         self._schedule_fit()
 
     def eventFilter(self,watched,event):
@@ -179,6 +202,47 @@ class Charts(QFrame):
         show=panel.isHidden()
         panel.setVisible(show)
         button.setText(("Hide " if show else "Show ")+name)
+
+    def _show_wallet_assets(self):
+        if self.activity.isHidden():
+            self._toggle_panel(self.activity,self.dock_toggle,"activity")
+        for index in range(self.activity.count()):
+            if self.activity.tabText(index) == "Wallet assets":
+                self.activity.setCurrentIndex(index)
+                self._schedule_fit()
+                QtCore.QTimer.singleShot(0,lambda:self.scroll.ensureWidgetVisible(self.activity))
+                return
+
+    def _preset(self, mode):
+        for widget,button,name,visible in (
+                (self.markets,self.markets_toggle,"markets",mode=="desk"),
+                (self.depth,self.depth_toggle,"depth",mode!="chart"),
+                (self.ticket,self.ticket_toggle,"ticket",mode!="chart"),
+                (self.activity,self.dock_toggle,"activity",mode!="chart")):
+            if widget.isHidden() == visible:
+                if widget is self.depth:
+                    self._toggle_depth()
+                else:
+                    self._toggle_panel(widget,button,name)
+        for button, name in ((self.desk_preset,"desk"),(self.chart_preset,"chart"),(self.flow_preset,"flow")):
+            button.setProperty("dexPreset",mode==name)
+            button.style().unpolish(button)
+            button.style().polish(button)
+        self.splitter.setSizes([165,605,250,260] if mode=="desk" else [0,700,300,260])
+        self._schedule_fit()
+
+    def _refresh_catalog(self):
+        if not self.isVisible() or self.controller.bot is not self.bot:
+            return
+        # Account assets can arrive after the terminal opens. Never require a
+        # logout or clear the active chart/ticket just to discover a trustline.
+        pairs=tuple(self.bot._create_trading_pairs())
+        signature=tuple(pair_key(pair) for pair in pairs)
+        if signature!=self._catalog_signature:
+            self._catalog_signature=signature
+            self.load_assets_from_smartbot()
+            if self.notebook.count()==0:
+                self.add_chart()
 
     def _activity_changed(self,index):
         if index==0:
@@ -258,14 +322,22 @@ class Charts(QFrame):
         evidence=self._evidence.get(tab.pair_key) if tab is not None else None
         self.close_metric.setText("Last completed close —")
         self.change_metric.setText("Window change —")
+        self.markets.market_summary.setText(self.market_metric.text()+"\nNo completed price window")
         if evidence is not None and not evidence.empty:
             first=float(evidence["Open"].iloc[0])
             last=float(evidence["Close"].iloc[-1])
             if first>0:
                 self.close_metric.setText(f"Last completed close {last:.8g}")
                 self.change_metric.setText(f"{len(evidence)} candles · {(last/first-1)*100:+.2f}%")
+                bounds=(f"High {evidence['High'].max():.8g} · Low {evidence['Low'].min():.8g}\n"
+                        if {"High","Low"}<=set(evidence.columns) else "")
+                self.markets.market_summary.setText(
+                    f"{self.market_metric.text()} · {(last/first-1)*100:+.2f}%\n"
+                    +bounds+"Completed candles only")
 
     def load_assets_from_smartbot(self):
+        previous_base=self.assets_combobox1.currentData()
+        previous_quote=self.assets_combobox2.currentData()
         self.assets_combobox1.blockSignals(True)
         self.assets_combobox1.clear()
         self._pairs=terminal_pairs(tuple(self.bot._create_trading_pairs())+tuple(self._custom_pairs))
@@ -281,8 +353,14 @@ class Charts(QFrame):
                 text=code if len(assets)==1 else f"{code} · {index}"
                 self.assets_combobox1.addItem(text,base)
                 self.assets_combobox1.setItemData(self.assets_combobox1.count()-1,base.issuer or "native XLM",QtCore.Qt.ItemDataRole.ToolTipRole)
+        previous_index=self.assets_combobox1.findData(previous_base)
+        if previous_index>=0:
+            self.assets_combobox1.setCurrentIndex(previous_index)
         self.assets_combobox1.blockSignals(False)
         self._load_quotes()
+        previous_index=self.assets_combobox2.findData(previous_quote)
+        if previous_index>=0:
+            self.assets_combobox2.setCurrentIndex(previous_index)
 
     def _load_quotes(self,*_):
         self.assets_combobox2.clear()

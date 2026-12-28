@@ -7,7 +7,7 @@ from os import environ
 import json
 import re
 
-from PySide6.QtCore import Qt, QSettings, QLockFile
+from PySide6.QtCore import Qt, QSettings, QLockFile, QTimer
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from src.modules.frames.workspace_ui import LatestQuery
 from stellarbot_app.execution_monitor import ExecutionEvidence, observe_execution, restore_evidence, validate_identity
 from stellarbot_app.dex_orders import prepare_limit, prepare_amend, prepare_cancel
+from src.modules.engine.session_signing import verify_local_submission
 from stellarbot_app.wallet_operations import (
     WalletOperationError, prepare_pool, prepare_trustline, prepare_withdraw,
     prepare_remove_trustline, prepare_remove_pool_trustline, reconcile, submit_signed, validate_signed,
@@ -228,7 +229,7 @@ class WalletOperationDialog(QDialog):
         heading.setWordWrap(True)
         heading.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(heading)
-        notice=QLabel("Prepare, inspect, and sign using your own trusted Stellar wallet. Never paste a secret seed here. Actions may commit balances, create reserves, or modify outstanding offers.")
+        notice=QLabel("Prepare and inspect the exact transaction. Sign using your authorized local session or your external wallet. Never paste a secret seed here.")
         notice.setWordWrap(True)
         layout.addWidget(notice)
         self.fields={}
@@ -284,12 +285,15 @@ class WalletOperationDialog(QDialog):
         self.submit=QPushButton("Submit signed transaction")
         self.submit.setEnabled(False)
         self.submit.clicked.connect(self._submit)
+        self.local_submit=QPushButton("Authorize && submit with session")
+        self.local_submit.setEnabled(False)
+        self.local_submit.clicked.connect(self._submit_local)
         self.check=QPushButton("Check ledger confirmation")
         self.check.setEnabled(False)
         self.check.clicked.connect(self._check)
         self.close_button=QPushButton("Close")
         self.close_button.clicked.connect(self.reject)
-        for button in (self.submit,self.check,self.close_button):
+        for button in (self.local_submit,self.submit,self.check,self.close_button):
             actions.addWidget(button)
         layout.addLayout(actions)
         self.status=QLabel("No transaction prepared.")
@@ -310,6 +314,25 @@ class WalletOperationDialog(QDialog):
             self._lock_inputs()
             self.check.setEnabled(False)
             self.status.setText("Offline mode · wallet operations unavailable.")
+        self.session_timer=QTimer(self)
+        self.session_timer.timeout.connect(self._update_local_signing)
+        self.session_timer.start(1000)
+        self._update_local_signing()
+
+    def _local_session(self):
+        signer=getattr(self.controller,"signing_session",None)
+        if (signer is not None and self._current() and signer.permits(*self.key)
+                and (self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1")):
+            return signer
+        return None
+
+    def _update_local_signing(self):
+        signer=self._local_session()
+        self.local_submit.setEnabled(bool(signer is not None and self.prepared is not None
+                                          and not self.busy and not self.attempted))
+        self.local_submit.setToolTip(
+            "Confirm and sign the exact reviewed transaction with your current session."
+            if signer is not None else "No eligible local signing session. Use your external wallet or sign in again.")
 
     def _current(self):
         return (not getattr(self.controller,"offline",False)
@@ -333,6 +356,7 @@ class WalletOperationDialog(QDialog):
         allow=self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1"
         self.submit.setEnabled(not value and self.prepared is not None and not self.attempted and allow)
         self.signed.setEnabled(self.submit.isEnabled())
+        self._update_local_signing()
 
     def _prepare(self):
         if not self._current() or self.busy:
@@ -388,8 +412,36 @@ class WalletOperationDialog(QDialog):
             QApplication.clipboard().setText(self.prepared.xdr)
             self.status.setText("Unsigned XDR copied. Inspect and sign in your wallet, then submit there or paste the signed XDR here. Check ledger status before another attempt.")
 
+    def _submission_ready(self):
+        return (self._current() and self.prepared is not None and not self.busy and not self.attempted
+                and (self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1"))
+
+    def _confirm(self, local=False):
+        return QMessageBox.question(self,"Confirm network submission",
+            f"{'Sign and submit' if local else 'Submit the signed transaction'} on {self.network.upper()}?\n"
+            f"{self.prepared.tx_hash}\nThis may change reserves, balances and open offers.",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
+
+    def _submit_local(self):
+        signer=self._local_session()
+        if signer is None or not self._submission_ready():
+            return
+        if not self._confirm(local=True):
+            self.status.setText("Cancelled. No signature or submission made.")
+            return
+        if self._local_session() is not signer or not self._submission_ready():
+            self.status.setText("Signing session changed or expired. No submission made.")
+            return
+        try:
+            signed=signer.sign_reviewed(self.prepared,self.kind)
+        except WalletOperationError as exc:
+            self.status.setText(str(exc))
+            return
+        self._start_submission(signed,signer=signer)
+
     def _submit(self):
-        if not self._current() or self.prepared is None or self.busy or self.attempted:
+        if not self._submission_ready():
             return
         raw=self.signed.toPlainText().strip()
         self.signed.clear()
@@ -398,11 +450,14 @@ class WalletOperationDialog(QDialog):
         except WalletOperationError as exc:
             self.status.setText(str(exc))
             return
-        if QMessageBox.question(self,"Confirm network submission",
-            f"Submit the signed transaction on {self.network.upper()}?\n{self.prepared.tx_hash}\nThis may change reserves, balances and open offers.",
-            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
+        if not self._confirm():
             self.status.setText("Cancelled. No submission made.")
+            return
+        self._start_submission(signed)
+
+    def _start_submission(self,signed,*,signer=None):
+        if not self._submission_ready() or (signer is not None and self._local_session() is not signer):
+            self.status.setText("Account or submission permission changed. No submission made.")
             return
         try:
             self.registry[self.key]=(self.prepared.tx_hash,self.prepared.expires)
@@ -414,8 +469,16 @@ class WalletOperationDialog(QDialog):
         prepared=self.prepared
         self.action="submit"
         self._busy(True)
-        self.status.setText("Submitting exact signed envelope and checking ledger. Do not retry.")
+        self.status.setText("Checking exact signed envelope and ledger. Do not retry.")
         def submit_then_observe():
+            if signer is not None:
+                # No key is passed to the provider; verify fresh authority and
+                # sequence, then check revocation again before any POST.
+                verify_local_submission(prepared)
+                if self._local_session() is not signer:
+                    raise WalletOperationError("Signing session changed. No submission made; reconcile the hash.")
+            if not self._current():
+                raise WalletOperationError("Account changed. No submission made; reconcile the hash.")
             submit_signed(prepared,signed)
             return observe_execution(prepared.network,prepared.account,prepared.tx_hash,prepared.expires)
         self.query.submit(lambda:self._safe(submit_then_observe))
@@ -458,7 +521,8 @@ class WalletOperationDialog(QDialog):
             self.prepared=value
             self.summary.setPlainText(value.summary+f"\n\nTransaction hash: {value.tx_hash}\nExpires: {datetime.fromtimestamp(value.expires,timezone.utc):%Y-%m-%d %H:%M:%S} UTC")
             self._busy(False)
-            self.status.setText("Prepared unsigned XDR. Review and sign externally." if self.submit.isEnabled()
+            self.status.setText("Prepared. Review the exact transaction, then authorize using your local session."
+                if self.local_submit.isEnabled() else "Prepared unsigned XDR. Review and sign externally." if self.submit.isEnabled()
                 else "Prepared unsigned XDR. Mainnet app submission requires opt-in; sign and submit with your trusted wallet.")
             return
         if isinstance(value,ExecutionEvidence):

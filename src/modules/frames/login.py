@@ -13,6 +13,7 @@ from stellarbot_app.brand import brand_icon
 from src.modules.frames.workspace_ui import style_layout, label, secondary, status_message
 
 from src.modules.engine.settings_manager import SettingsManager
+from src.modules.engine.session_signing import SessionSigner
 
 
 # ---------------------------------------------------------------------
@@ -48,6 +49,7 @@ class Login(QtWidgets.QFrame):
         self.controller = controller
         self._fetch = getattr(controller, "fetch_account", fetch_account)
         self._worker = None
+        self._pending_signer = None
         self.network = QtWidgets.QComboBox(self)
         self.network.addItems(["testnet", "mainnet"])
         self.settings = SettingsManager.load_settings()
@@ -57,6 +59,7 @@ class Login(QtWidgets.QFrame):
         self.secret_key_entry = QLineEdit(self)
         self.password_toggle_btn = QPushButton("Show", self)
         self.remember_me = QCheckBox("Remember Me", self)
+        self.signing_opt_in = QCheckBox("Enable local signing for 15 minutes", self)
         self.login_button = QPushButton("Login", self)
         self.create_account_button = QPushButton("Create New Account", self)
         self.network_status_label = QLabel("Select a network and sign in.", self)
@@ -96,12 +99,12 @@ class Login(QtWidgets.QFrame):
         branding.addLayout(heading)
         branding.addStretch()
         layout.addLayout(branding)
-        layout.addWidget(label("Select the network and connect your public address. A local key check is optional; keys are never saved."))
+        layout.addWidget(label("Connect your public address, or opt in to local signing for this session. Keys are never saved."))
         form=QtWidgets.QFormLayout()
         form.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
         self.account_id_entry.setPlaceholderText("Public account address (G…)")
         form.addRow("Stellar account",self.account_id_entry)
-        self.secret_key_entry.setPlaceholderText("Optional · local verification only")
+        self.secret_key_entry.setPlaceholderText("Optional · local verification / signing")
         self.secret_key_entry.setEchoMode(QLineEdit.Password)
         self.password_toggle_btn.setProperty("secondary",True)
         self.password_toggle_btn.clicked.connect(self._toggle_password_visibility)
@@ -113,6 +116,7 @@ class Login(QtWidgets.QFrame):
         self.remember_me.setText("Remember public address")
         self.remember_me.setChecked(self.settings.get("remember_me",False))
         form.addRow(self.remember_me)
+        form.addRow(self.signing_opt_in)
         layout.addLayout(form)
         self.login_button.clicked.connect(self._login)
         self.account_id_entry.returnPressed.connect(self._login)
@@ -127,7 +131,7 @@ class Login(QtWidgets.QFrame):
             status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
             layout.addWidget(status)
         self.info_label.hide()
-        layout.addWidget(label("Your public session does not grant signing authority. Never reuse a previously exposed seed."))
+        layout.addWidget(label("Local signing requires consent and confirmation for every transaction; expires after 15 minutes or logout. No key is stored on disk. Never reuse a previously exposed seed."))
         row=QtWidgets.QHBoxLayout()
         row.addStretch()
         row.addWidget(card,5)
@@ -159,12 +163,19 @@ class Login(QtWidgets.QFrame):
         if not valid_account(account):
             self._update_info("Enter a valid Stellar public account ID.", "red")
             return
-        # Optional proof of matching key material only. No signing authority,
-        # and no credential is passed to a controller, worker, or provider.
+        if self._pending_signer is not None:
+            self._pending_signer.revoke()
+            self._pending_signer = None
+        if self.signing_opt_in.isChecked() and not entered:
+            self._update_info("Enter your matching secret to enable local signing, or uncheck the option.", "red")
+            return
         if entered:
             try:
-                if Keypair.from_secret(entered).public_key != account:
+                keypair = Keypair.from_secret(entered)
+                if keypair.public_key != account:
                     raise ValueError
+                if self.signing_opt_in.isChecked():
+                    self._pending_signer = SessionSigner(keypair,network,account)
             except Exception:
                 self._update_info("The supplied key does not match this public account.", "red")
                 return
@@ -175,6 +186,7 @@ class Login(QtWidgets.QFrame):
         self.secret_key_entry.setEnabled(False)
         self.network.setEnabled(False)
         self.remember_me.setEnabled(False)
+        self.signing_opt_in.setEnabled(False)
         self.network_status_label.setText("Checking selected Stellar network…")
         self._worker = AccountWorker(self._fetch, account, network)
         self._worker.signals.finished.connect(self._complete_login)
@@ -184,9 +196,12 @@ class Login(QtWidgets.QFrame):
     def _complete_login(self, snapshot, error):
         self._worker = None
         for widget in (self.login_button, self.account_id_entry, self.secret_key_entry,
-                       self.network, self.remember_me):
+                       self.network, self.remember_me, self.signing_opt_in):
             widget.setEnabled(True)
+        signer,self._pending_signer=self._pending_signer,None
         if error:
+            if signer is not None:
+                signer.revoke()
             self.network_status_label.setText("Account connection unavailable")
             self._update_info(error, "red")
             return
@@ -194,12 +209,22 @@ class Login(QtWidgets.QFrame):
             self._save_user_settings()
         except OSError:
             self.network_status_label.setText("Could not save public address preference.")
-        if getattr(self.controller, "_closing", False):
+        if getattr(self.controller, "_closing", False) or self.controller.current_frame is not self:
+            if signer is not None:
+                signer.revoke()
             return
         try:
-            self.controller.open_account(snapshot)
+            self.controller.open_account(snapshot, signing_session=signer)
         except Exception:
+            if signer is not None:
+                signer.revoke()
             self._update_info("Could not open StellarBot workspace. Reconnect and try again.", "red")
+
+    def revoke_pending_signing(self):
+        if self._pending_signer is not None:
+            self._pending_signer.revoke()
+            self._pending_signer=None
+        self.secret_key_entry.clear()
 
     # ------------------------------------------------------------------
     # Account Creation
