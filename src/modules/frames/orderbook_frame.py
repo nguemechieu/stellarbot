@@ -43,6 +43,8 @@ class OrderBookFrame(QFrame):
             toolbar.addWidget(self.pair_selector,1)
         else:
             self.pair_selector.hide()
+        if not embedded:
+            toolbar.addWidget(secondary("Markets…",self._choose_market))
         toolbar.addWidget(secondary("Refresh",self._fetch_orderbook))
         toolbar.addWidget(secondary("Limit buy…",lambda:self._limit("buy")))
         toolbar.addWidget(secondary("Limit sell…",lambda:self._limit("sell")))
@@ -101,6 +103,27 @@ class OrderBookFrame(QFrame):
         from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
         dialog=WalletOperationDialog(self,self.controller,side,first=asset_text(pair[0]),second=asset_text(pair[1]))
         dialog.exec()
+        dialog.deleteLater()
+
+    def _choose_market(self):
+        from stellarbot_app.market_watchlist import terminal_pairs
+        from src.modules.frames.market_watchlist_dialog import MarketWatchlistDialog
+        catalog=terminal_pairs(self.bot._create_trading_pairs())
+        dialog=MarketWatchlistDialog(self,self.controller,catalog)
+        if dialog.exec()==QDialog.DialogCode.Accepted and dialog.chosen_market:
+            selected=dialog.chosen_market
+            pairs=[self.pair_selector.itemData(i) for i in range(self.pair_selector.count())]
+            if selected not in pairs:
+                pairs.append(selected)
+            names=pair_labels(pairs)
+            self.pair_selector.blockSignals(True)
+            self.pair_selector.clear()
+            for pair in pairs:
+                self.pair_selector.addItem(names[pair_key(pair)],pair)
+                self.pair_selector.setItemData(self.pair_selector.count()-1,pair_tooltip(pair),Qt.ItemDataRole.ToolTipRole)
+            self.pair_selector.setCurrentIndex(pairs.index(selected))
+            self.pair_selector.blockSignals(False)
+            self._on_pair_changed()
         dialog.deleteLater()
 
     def _load_pairs(self):

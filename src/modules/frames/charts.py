@@ -1,6 +1,7 @@
 """Original DEX chart manager, preserving all five chart types and exact pair identity."""
 import pandas as pd
 from stellarbot_app.market_labels import pair_key, pair_label, pair_labels, pair_tooltip
+from stellarbot_app.market_watchlist import terminal_pairs
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtWidgets import QFrame,QVBoxLayout,QHBoxLayout
 from src.modules.frames.bar_chart import BarChart
@@ -21,6 +22,7 @@ class Charts(QFrame):
         self.available_charts={"bar":BarChart,"candle":DexTradingChart,"heikin-ashi":HeikinAshi,"line":LineChart,"renko":Renko}
         self._evidence={}
         self._pair_labels={}
+        self._custom_pairs=[]
         layout=style_layout(self)
         header(layout,"DEX terminal","Market research, depth and wallet-authorized limit orders.")
         toolbar=QHBoxLayout()
@@ -37,6 +39,7 @@ class Charts(QFrame):
         toolbar.addWidget(secondary("Add chart",self.add_chart))
         toolbar.addWidget(secondary("Remove",self.remove_chart))
         toolbar.addWidget(secondary("Sync",self.sync_all_charts))
+        toolbar.addWidget(secondary("Watchlist…",self._watchlist))
         layout.addLayout(toolbar)
         self.notebook=QtWidgets.QTabWidget()
         self.notebook.setTabsClosable(True)
@@ -65,6 +68,30 @@ class Charts(QFrame):
         self.assets_combobox1.currentIndexChanged.connect(self._load_quotes)
         self.add_chart()
         self._active_market()
+
+    def _watchlist(self):
+        from src.modules.frames.market_watchlist_dialog import MarketWatchlistDialog
+        dialog=MarketWatchlistDialog(self,self.controller,self._pairs)
+        if dialog.exec()==QtWidgets.QDialog.DialogCode.Accepted and dialog.chosen_market:
+            self.open_market(dialog.chosen_market)
+        dialog.deleteLater()
+
+    def open_market(self,pair):
+        if self.controller.bot is not self.bot:
+            return
+        if pair_key(pair) not in self._pair_labels:
+            self._custom_pairs.append(pair)
+            self.load_assets_from_smartbot()
+        base,quote=pair
+        for i in range(self.assets_combobox1.count()):
+            if self.assets_combobox1.itemData(i)==base:
+                self.assets_combobox1.setCurrentIndex(i)
+                break
+        for i in range(self.assets_combobox2.count()):
+            if self.assets_combobox2.itemData(i)==quote:
+                self.assets_combobox2.setCurrentIndex(i)
+                break
+        self._add_chart(pair,"candle")
 
     def _toggle_depth(self):
         hidden=self.depth.isHidden()
@@ -96,7 +123,7 @@ class Charts(QFrame):
     def load_assets_from_smartbot(self):
         self.assets_combobox1.blockSignals(True)
         self.assets_combobox1.clear()
-        self._pairs=tuple(self.bot._create_trading_pairs())
+        self._pairs=terminal_pairs(tuple(self.bot._create_trading_pairs())+tuple(self._custom_pairs))
         self._pair_labels=pair_labels(self._pairs)
         bases={}
         for base,_ in self._pairs:
