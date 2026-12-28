@@ -1,13 +1,12 @@
 """TradeAdviser-inspired desktop panels; all execution uses existing wallet validation."""
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from os import environ
 import json
 
 from PySide6.QtCore import Qt, QTimer, QSettings
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QComboBox,
-    QPushButton, QTabWidget, QWidget, QLayout, QSizePolicy,
+    QPushButton, QTabWidget, QWidget, QLayout, QSizePolicy, QMessageBox,
 )
 
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
@@ -270,7 +269,6 @@ class OrderTicket(QFrame):
         self.estimate = label("Order value —", "workspaceChip")
         layout.addWidget(self.estimate)
         self.balance = label("Observed wallet balance —")
-        layout.addWidget(self.balance)
         self.mode = label("")
         layout.addWidget(self.mode)
         self.review = QPushButton("Place limit buy")
@@ -278,8 +276,16 @@ class OrderTicket(QFrame):
         self.review.setToolTip("Submit the exact pair, amount and price. Maximum network fee 0.01 XLM; balance and reserves checked first.")
         self.review.clicked.connect(self.open_review)
         layout.addWidget(self.review)
+        self.blocker=label("", "workspaceStatus")
+        self.blocker.setAccessibleName("Order placement readiness")
+        layout.addWidget(self.blocker)
+        self.reconnect=secondary("Reconnect to enable trading",self.reconnect_for_trading)
+        layout.addWidget(self.reconnect)
+        self.pending_check=secondary("Check outstanding transaction",self.open_pending)
+        layout.addWidget(self.pending_check)
         self.status = label("No order submitted.", "workspaceStatus")
         layout.addWidget(self.status)
+        layout.addWidget(self.balance)
         layout.addStretch()
         self.quantity.textChanged.connect(self.refresh_ticket)
         self.price.textChanged.connect(self.refresh_ticket)
@@ -454,6 +460,7 @@ class OrderTicket(QFrame):
 
     def refresh_ticket(self, *_):
         valid = False
+        reason="Choose a market."
         self.estimate.setText("Order value —")
         if self.pair:
             try:
@@ -465,9 +472,15 @@ class OrderTicket(QFrame):
                     exact=order_price(price)
                     self.estimate.setText(f"Limit value {(Decimal(qty)*exact.n/Decimal(exact.d)):.10g} {self.pair[1].code}")
                 valid = True
+                reason=""
+            except WalletOperationError as exc:
+                reason=str(exc)
+                if not self.quantity.text().strip():
+                    reason="Enter the quantity to buy or sell."
+                elif self.order_type.currentData()=="limit" and not self.price.text().strip():
+                    reason="Enter a limit price or use the current bid/ask."
             except (ValueError, InvalidOperation, ArithmeticError):
-                pass
-
+                reason="Enter a valid quantity and price."
         if self.order_type.currentData()=="market" and self.order_quote is not None:
             try:
                 self.order_quote.validate()
@@ -475,6 +488,7 @@ class OrderTicket(QFrame):
                 self.order_quote=None
                 self.quote_status.setText("Market price expired. Refresh before placement.")
                 valid=False
+                reason="Market price expired. Refresh before placing."
         self.current_price.setEnabled(bool(self.pair and self.current() and self.quote_request is None))
         rows, observed = current_balances(self.controller, self.bot, self.scope)
         if self.pair:
@@ -495,15 +509,63 @@ class OrderTicket(QFrame):
         height=max(self.balance.minimumSizeHint().height(),self.balance.heightForWidth(width))
         if self.balance.minimumHeight()!=height:
             self.balance.setMinimumHeight(height)
-        mainnet = self.scope[0] == "mainnet"
-        allowed = environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") == "1"
+        online=self.current()
         signer=getattr(self.controller,"signing_session",None)
-        local=signer is not None and signer.permits(*self.scope)
-        self.review.setEnabled(valid and self.current() and local and (not mainnet or allowed))
-        self.mode.setText("Offline / retired session" if not self.current() else
-                          "Mainnet · order placement disabled" if mainnet and not allowed else
-                          f"{self.scope[0].capitalize()} · local signing enabled; click Place to submit" if local else
-                          f"{self.scope[0].capitalize()} · sign in with local signing enabled")
+        permit=getattr(signer,"permits_manual_order",None)
+        local=bool(callable(permit) and permit(*self.scope))
+        pending=False
+        journal_error=""
+        if online:
+            try:
+                from src.modules.frames.wallet_operation_dialog import PendingOperationJournal
+                pending=self.scope in PendingOperationJournal()
+            except WalletOperationError as exc:
+                journal_error=str(exc)
+        if not online:
+            reason="This wallet session is offline or no longer active."
+        elif journal_error:
+            reason=journal_error
+        elif pending:
+            reason="An outstanding transaction must be checked before another order."
+        elif not local:
+            reason=("Reconnect and authorize real Mainnet Buy / Sell at sign-in."
+                    if self.scope[0]=="mainnet" else "Reconnect with trading enabled and your matching secret.")
+        elif self.quote_request is not None and self.order_type.currentData()=="market":
+            reason="Reading the current market price…"
+        self.review.setEnabled(valid and online and local and not pending and not journal_error)
+        self.blocker.setText(reason or "Ready to place · balances, reserves and fees checked before submission.")
+        self.review.setToolTip(self.blocker.text())
+        self.mode.setText(f"{self.scope[0].capitalize()} · {'Trading enabled' if local else 'Watch-only'}")
+        self.reconnect.setVisible(online and not local and not pending and callable(getattr(self.controller,"logout",None)))
+        self.pending_check.setVisible(online and pending)
+        self.pending_check.setEnabled(online and pending)
+
+    def reconnect_for_trading(self):
+        if not self.current() or not callable(getattr(self.controller,"logout",None)):
+            return
+        if QMessageBox.question(self,"Reconnect for trading",
+            "Sign out of this local session? Running bots stop; existing ledger offers remain open. Reconnect with trading enabled.",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
+            self.controller.logout()
+
+    def open_pending(self):
+        if not self.current():
+            return
+        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog, PendingOperationJournal
+        try:
+            if self.scope not in PendingOperationJournal():
+                self.refresh_ticket()
+                return
+        except WalletOperationError as exc:
+            status_message(self.status,str(exc),"idle")
+            return
+        base,quote=pair_text(self.pair) if self.pair else ("XLM","")
+        dialog=WalletOperationDialog(self,self.controller,self.side,first=base,second=quote,reconcile_only=True)
+        dialog.exec()
+        status_message(self.status,dialog.status.text(),"idle")
+        dialog.deleteLater()
+        self.refresh_ticket()
 
     def use_price(self, pair, price):
         if pair == self.pair and self.current() and self.order_type.currentData()=="limit":
@@ -513,10 +575,12 @@ class OrderTicket(QFrame):
     def open_review(self):
         self.refresh_ticket()
         if not self.review.isEnabled():
+            status_message(self.status,self.blocker.text(),"idle")
             return
         try:
             qty, price = self.terms()
-        except (ValueError, InvalidOperation, ArithmeticError):
+        except (ValueError, InvalidOperation, ArithmeticError) as exc:
+            status_message(self.status,str(exc) or self.blocker.text(),"idle")
             return
         from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
         base, quote = pair_text(self.pair)
@@ -531,6 +595,7 @@ class OrderTicket(QFrame):
             self.quantity.clear()
         status_message(self.status, dialog.status.text(), "idle")
         dialog.deleteLater()
+        self.refresh_ticket()
 
 
 class RecentTrades(QFrame):

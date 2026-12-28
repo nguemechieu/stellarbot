@@ -473,9 +473,16 @@ def reconcile(network,tx_hash,*,expires=None,getter=None):
 def submit_signed(prepared,signed_xdr,*,getter=None,poster=None):
     if prepared.network=="mainnet" and os.environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")!="1":
         raise WalletOperationError("Mainnet submission requires explicit application opt-in. External wallet submission remains available.")
+    return _submit_verified_signed(prepared,signed_xdr,getter=getter,poster=poster)
+
+
+def _submit_verified_signed(prepared,signed_xdr,*,getter=None,poster=None,before_post=None):
+    """Internal transport; callers must first enforce their specific authorization policy."""
     signed=validate_signed(prepared,signed_xdr)
     getter=requests.get if getter is None else getter
     poster=requests.post if poster is None else poster
+    if before_post is not None:
+        before_post()
     # A successful HTTP response is not used as sole settlement evidence.
     try:
         _response("POST",prepared.network,"/transactions",getter=getter,poster=poster,data={"tx":signed})

@@ -1,13 +1,13 @@
-# Release candidate 1.1.0rc4
+# Release candidate 1.1.0rc5
 
 | Feature | State |
 |---|---|
 | Original Login, Home and 16 frame navigation | Restored; synthetic public-session integration tests; physical user acceptance pending |
 | Desktop public account monitoring | Automated local GUI and mocked Horizon observations; physical Windows/Linux and real network evidence pending |
-| Network-scoped Stellar public addresses | Validated checksum; Testnet default, Mainnet observation only |
+| Network-scoped Stellar public addresses | Validated checksum; Testnet default; Mainnet observation unless explicitly authorized locally |
 | Balances and trustline state | Issuer / pool-aware decimal validation; not spendability evidence |
 | Original SmartBot controls | Research default; optional explicitly authorized, bounded direct Classic conversions; local synthetic lifecycle tests pass, actual Testnet settlement still unverified |
-| Manual transfer, trustline, liquidity, limit offer operations | Trustline/liquidity/offer management review; direct locally authorized Market/Limit Buy/Sell with internal envelope preparation and durable reconciliation; transfer remains read-only; actual financial settlement acceptance pending |
+| Manual transfer, trustline, liquidity, limit offer operations | Trustline/liquidity/offer management review; direct locally authorized Market/Limit Buy/Sell with internal envelope preparation and durable reconciliation; transfer remains read-only; manual Mainnet consent is opt-in and session-only; actual financial settlement acceptance pending |
 | Wallet creation / signing / recovery | Optional 15-minute local signing session, external wallet remains supported; wallet creation/recovery and independent security proof pending |
 | Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
 | Desktop paper research workspace | Implemented, actual GUI entrypoint tested offscreen; physical device and real dataset validation pending |
@@ -52,7 +52,7 @@ An independent read-only Mainnet XLM/USDC probe also verified the exact order-bo
 4. For a financially enabled build, run a controlled Testnet lifecycle
    including wallet authorization, strict direct conversions, receipt and
    holdings reconciliation, stop, expiry, failed and uncertain submissions and
-   restart recovery. Keep Mainnet flags disabled until independent security and
+   restart recovery. Do not opt in to Mainnet manual orders and keep Mainnet flags disabled until independent security and
    compliance decisions. Testnet and Mainnet signing are entirely separate.
 5. Owner approves promotion and public distribution after evidence review.
    The candidate workflow never publishes to a package registry or creates a
