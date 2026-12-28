@@ -26,6 +26,15 @@ with zipfile.ZipFile(wheel) as z:
     assert "src/modules/frames/login.py" in names
     assert "src/modules/frames/home.py" in names
     assert "src/modules/engine/smart_bot.py" in names
+    for required in ("stellarbot_app/market_intelligence.py",
+                     "stellarbot_app/market_alerts_streaming.py",
+                     "stellarbot_app/portfolio_risk.py",
+                     "stellarbot_app/execution_monitor.py",
+                     "src/modules/frames/execution_monitor_dialog.py",
+                     "src/modules/frames/dex_terminal_panels.py",
+                     "src/modules/frames/market_intelligence_dialog.py",
+                     "src/modules/frames/portfolio_exposure.py"):
+        assert required in names, required
     assert not any(n.startswith(("src/bot/", "src/modules/classes/")) or n.endswith((".db", ".pkl", ".csv", ".log", ".exe"))
                    for n in names)
 with tempfile.TemporaryDirectory() as temp:
@@ -67,4 +76,5 @@ with tempfile.TemporaryDirectory() as temp:
     print("Installed-wheel offline research smoke passed.")
     subprocess.run([str(python), "-m", "stellarbot", "market-data", "--help"],
                    cwd=path, check=True)
+
 

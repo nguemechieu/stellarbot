@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 import json
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QDialog,QPlainTextEdit
 from src.modules.frames.workspace_ui import style_layout, header, label, secondary, status_message, LatestQuery, asset_identity
@@ -23,13 +23,16 @@ def levels(payload, key):
 
 
 class OrderBookFrame(QFrame):
+    price_selected=Signal(object,object)
     def __init__(self,parent=None,controller=None,*,embedded=False):
         super().__init__(parent)
         self.controller=controller
         self.embedded=embedded
         self.bot=controller.bot
+        self.scope=(controller.network,controller.account_id)
         self.server=self.bot.server
         self.orderbook_data={}
+        self.observed_at=None
         layout=style_layout(self)
         if embedded:
             layout.setContentsMargins(8,8,8,8)
@@ -46,8 +49,11 @@ class OrderBookFrame(QFrame):
         if not embedded:
             toolbar.addWidget(secondary("Markets…",self._choose_market))
         toolbar.addWidget(secondary("Refresh",self._fetch_orderbook))
-        toolbar.addWidget(secondary("Limit buy…",lambda:self._limit("buy")))
-        toolbar.addWidget(secondary("Limit sell…",lambda:self._limit("sell")))
+        if not embedded:
+            toolbar.addWidget(secondary("Limit buy…",lambda:self._limit("buy")))
+            toolbar.addWidget(secondary("Limit sell…",lambda:self._limit("sell")))
+        else:
+            toolbar.addWidget(label("Click a price to fill ticket"))
         layout.addLayout(toolbar)
         metrics=QVBoxLayout() if embedded else QHBoxLayout()
         self.bid_label=label("Best bid —","workspaceChip")
@@ -68,7 +74,7 @@ class OrderBookFrame(QFrame):
             col=QVBoxLayout()
             col.addWidget(label(name,"workspaceSubtitle"))
             table=QTableWidget(0,3)
-            table.setHorizontalHeaderLabels(["Price","Amount","Cumulative"])
+            table.setHorizontalHeaderLabels(["Price","Amount","Cum."])
             table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
             table.setAlternatingRowColors(True)
             table.setStyleSheet("QTableWidget { background:#101D2D; alternate-background-color:#142337; color:#DCE8F5; }")
@@ -77,6 +83,8 @@ class OrderBookFrame(QFrame):
             table.setEditTriggers(QAbstractItemView.NoEditTriggers)
             table.verticalHeader().hide()
             table.cellDoubleClicked.connect(lambda r,c,t=table:self._show_order_details(t.item(r,0).data(Qt.UserRole)))
+            if embedded:
+                table.cellClicked.connect(lambda r,c,t=table:self._select_price(t,r))
             col.addWidget(table)
             sides.addLayout(col,1)
             setattr(self,side+"_table",table)
@@ -91,12 +99,16 @@ class OrderBookFrame(QFrame):
         if not embedded:
             self._fetch_orderbook()
         self.refresh_timer=QTimer(self)
-        self.refresh_timer.timeout.connect(lambda:self._fetch_orderbook() if self.isVisible() else None)
+        self.refresh_timer.timeout.connect(lambda:self._fetch_orderbook() if self.isVisible() and not self.query.busy else None)
         self.refresh_timer.start(15000)
+
+    def _current(self):
+        return (self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==self.scope
+                and not getattr(self.controller,"offline",False))
 
     def _limit(self,side):
         pair=self.pair_selector.currentData()
-        if not pair or self.controller.bot is not self.bot or getattr(self.controller,"offline",False):
+        if not pair or not self._current():
             status_message(self.status_label,"Select an online issuer-qualified market first.","unavailable")
             return
         from stellarbot_app.wallet_operations import asset_text
@@ -152,15 +164,22 @@ class OrderBookFrame(QFrame):
         self.spread_label.setText("Spread —")
 
     def _on_pair_changed(self):
+        self.query.invalidate()
         self.bids_table.setRowCount(0)
         self.asks_table.setRowCount(0)
         self._clear_metrics()
         self.orderbook_data={}
+        self.observed_at=None
         self._fetch_orderbook()
 
     def _fetch_orderbook(self):
         pair=self.pair_selector.currentData()
-        if self.controller.bot is not self.bot or getattr(self.controller,"offline",False):
+        if not self._current():
+            self.query.invalidate()
+            self._clear_metrics()
+            self.bids_table.setRowCount(0)
+            self.asks_table.setRowCount(0)
+            self.orderbook_data={}
             status_message(self.status_label,"Offline or retired session · no market read.","idle")
             return
         if not pair:
@@ -172,7 +191,7 @@ class OrderBookFrame(QFrame):
         self.query.submit(lambda: server.orderbook(selling=base,buying=quote).limit(20).call())
 
     def _complete(self,payload,error):
-        if self.controller.bot is not self.bot or not self.pair_selector.currentData():
+        if not self._current() or not self.pair_selector.currentData():
             return
         try:
             if error or not isinstance(payload,dict):
@@ -185,6 +204,7 @@ class OrderBookFrame(QFrame):
             self._populate_table(self.bids_table,bids,True)
             self._populate_table(self.asks_table,asks,False)
             self.orderbook_data=payload
+            self.observed_at=datetime.now(timezone.utc)
             bid=max((p for p,_ in bids),default=None)
             ask=min((p for p,_ in asks),default=None)
             self.bid_label.setText(f"Best bid {bid}" if bid is not None else "Best bid —")
@@ -223,6 +243,15 @@ class OrderBookFrame(QFrame):
                     item.setData(Qt.UserRole,{"price":str(price),"amount":str(amount)})
                 table.setItem(i,j,item)
 
+    def _select_price(self,table,row):
+        item=table.item(row,0)
+        if (self._current() and not self.spread_label.text().startswith("Crossed book")
+                and self.status_label.property("state")=="ready" and item is not None
+                and self.observed_at is not None and 0 <= (datetime.now(timezone.utc)-self.observed_at).total_seconds() <= 120):
+            entry=item.data(Qt.UserRole)
+            if entry:
+                self.price_selected.emit(self.pair_selector.currentData(),entry["price"])
+
     def _show_order_details(self,entry):
         if not entry:
             return
@@ -235,3 +264,4 @@ class OrderBookFrame(QFrame):
         layout.addWidget(text)
         layout.addWidget(secondary("Close",dialog.close))
         dialog.exec()
+

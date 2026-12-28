@@ -16,7 +16,7 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 The original Login, Home, Dashboard and all 16 frame classes now share a unified navy-and-teal workspace. Navigation is grouped into Account, Markets, Trading and Activity, while the existing SmartBot and chart/strategy workflows remain intact. Duplicate headings, synthetic performance tables and inactive file/menu placeholders were consolidated; no account or financial data is deleted.
 
-Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. The DEX terminal combines chart evidence, market depth, compact price metrics and explicit wallet-authorized limit orders. Payment review remains read-only; market data is not an executable quote.
+Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. The [DEX terminal](docs/DEX_WORKSTATION.md) follows the TradeAdviser trading desk: searchable issuer-qualified watchlist, completed charts, market depth, limit ticket, recent market trades and account activity dock. Payment review remains read-only; market data is not an executable quote.
 
 ## Current features
 
@@ -32,7 +32,12 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
 | Desktop research workspace | Available; input validation, cancellable runs, equity and drawdown charts, fill history and JSON export |
 | DEX market watchlist and cross-asset pairs | Read-only top-of-book, exact-market pinning, quote spread screen and manual market selection including issued/issued pairs; [guide](docs/MARKET_WATCHLIST.md) |
+| Technical analysis and market structure | Completed-candle indicators, causal confirmed swings and recent observed trade flow; [guide](docs/market-intelligence.md) |
+| Market alerts and selected-market streaming | Exact midpoint/spread crossings, bounded Horizon SSE when verified and explicit polling fallback; [guide](docs/MARKET_ALERTS_STREAMING.md) |
+| Portfolio exposure and risk | Exact-asset marks, LP underlying estimates, concentration, pricing coverage and illustrative stress, without treating unavailable balances as zero; [guide](docs/PORTFOLIO_RISK.md) |
+| Financial news | Existing provider-sourced headline workspace, with source links and explicit unavailable state |
 | Manual DEX limit offers | Prepare buy/sell, amend and cancel unsigned XDR; external signing, explicit submission and transaction reconciliation. [Guide](docs/DEX_ORDERS.md) |
+| Execution monitoring | Account/network-scoped pending ledger evidence, bounded read-only monitoring and persistent terminal history; [guide](docs/EXECUTION_MONITOR.md) |
 | Market execution and automated live strategies | Development roadmap; not yet enabled |
 
 ### Verified evidence
@@ -178,5 +183,6 @@ Report ordinary bugs through [GitHub Issues](https://github.com/nguemechieu/stel
 ## License
 
 [Apache License 2.0](LICENSE). StellarBot is an independent application; it is not an official Stellar Development Foundation product.
+
 
 

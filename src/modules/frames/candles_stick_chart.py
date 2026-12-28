@@ -14,9 +14,10 @@ from stellarbot_app.market_data import acquire_history
 class DexTradingChart(QFrame):
     data_ready=Signal(object)
 
-    def __init__(self,parent=None,controller=None,pair=None):
+    def __init__(self,parent=None,controller=None,pair=None,*,embedded_ticket=False):
         super().__init__(parent)
         self.controller=controller
+        self.embedded_ticket=embedded_ticket
         self.bot=controller.bot
         self.base_asset,self.counter_asset=pair or (Asset.native(),self.bot.buying)
         self.df=pd.DataFrame()
@@ -28,33 +29,38 @@ class DexTradingChart(QFrame):
         self._init_ui()
         self._refresh_data()
         self.timer=QTimer(self)
-        self.timer.timeout.connect(self._refresh_data)
+        self.timer.timeout.connect(lambda: self._refresh_data() if self.isVisible() and not self.query.busy else None)
         self.timer.start(60000)
 
     def _init_ui(self):
         layout=style_layout(self)
+        if self.embedded_ticket:
+            layout.setContentsMargins(6,6,6,6)
+            layout.setSpacing(5)
         controls=QHBoxLayout()
         self.interval=QComboBox()
-        for name,sec in (("15 minutes",900),("1 hour",3600),("4 hours",14400)):
+        for name,sec in (("5m",300),("15m",900),("1h",3600),("4h",14400),("1d",86400)):
             self.interval.addItem(name,sec)
-        self.interval.setCurrentIndex(1)
-        self.interval.currentIndexChanged.connect(self._refresh_data)
+        self.interval.setCurrentIndex(2)
+        self.interval.currentIndexChanged.connect(self._interval_changed)
         controls.addWidget(self.interval)
         controls.addWidget(secondary("Refresh",self._refresh_data))
         controls.addWidget(secondary("Zoom +",lambda:self._zoom_chart(.8)))
         controls.addWidget(secondary("Zoom −",lambda:self._zoom_chart(1.2)))
         controls.addWidget(secondary("Reset",self.canvas.reset_view))
-        controls.addWidget(secondary("Save chart",self._save_chart))
+        tools=QHBoxLayout()
+        tools.addWidget(secondary("Save chart",self._save_chart))
         self.indicators=QCheckBox("EMA / SMA")
         self.indicators.setChecked(True)
         self.indicators.toggled.connect(self._toggle_indicators)
         self.volume=QCheckBox("Volume")
         self.volume.setChecked(True)
         self.volume.toggled.connect(self._toggle_volume)
-        controls.addWidget(self.indicators)
-        controls.addWidget(self.volume)
-        controls.addStretch()
+        tools.addWidget(self.indicators)
+        tools.addWidget(self.volume)
+        tools.addStretch()
         layout.addLayout(controls)
+        layout.addLayout(tools)
         layout.addWidget(self.canvas,1)
         ticket=QHBoxLayout()
         self.amount_entry=QLineEdit()
@@ -66,11 +72,18 @@ class DexTradingChart(QFrame):
         self.buy_btn.clicked.connect(lambda:self._execute_trade("buy"))
         for widget in (self.amount_entry,self.price_entry,self.buy_btn,self.sell_btn):
             ticket.addWidget(widget)
-        layout.addLayout(ticket)
+        if self.embedded_ticket:
+            for widget in (self.amount_entry,self.price_entry,self.buy_btn,self.sell_btn):
+                widget.hide()
+        else:
+            layout.addLayout(ticket)
         self.status_label=label("Awaiting completed candles","workspaceStatus")
         layout.addWidget(self.status_label)
         self.review_status=label("Wallet-authorized limit orders · review exact XDR before signing")
-        layout.addWidget(self.review_status)
+        if not self.embedded_ticket:
+            layout.addWidget(self.review_status)
+        else:
+            self.review_status.hide()
 
     def _toggle_indicators(self, enabled):
         self.canvas.show_indicators=enabled
@@ -80,7 +93,16 @@ class DexTradingChart(QFrame):
         self.canvas.show_volume=enabled
         self.canvas.update()
 
+    def _interval_changed(self):
+        self.query.invalidate()
+        self.df=pd.DataFrame()
+        self.canvas.set_frame(self.df)
+        self.data_ready.emit(self.df.copy())
+        self._refresh_data()
+
     def _refresh_data(self):
+        if self.controller.bot is not self.bot:
+            return
         if self.counter_asset is None:
             status_message(self.status_label,"Select an exact issuer-qualified market.","idle")
             return
@@ -143,3 +165,4 @@ class DexTradingChart(QFrame):
     def _save_chart(self):
         if self.canvas.save_dialog():
             status_message(self.status_label,"Chart saved.","ready")
+

@@ -284,6 +284,15 @@ class LatestQuery(QObject):
         self._worker = None
         self._pending = None
 
+    @property
+    def busy(self):
+        return self._worker is not None
+
+    def invalidate(self):
+        """Discard queued work and suppress any result from the retired scope."""
+        self._generation += 1
+        self._pending = None
+
     def submit(self, fn):
         self._generation += 1
         self._pending = (self._generation, fn)
@@ -304,3 +313,4 @@ class LatestQuery(QObject):
         if generation == self._generation:
             self.ready.emit(value, error)
         self._start()
+

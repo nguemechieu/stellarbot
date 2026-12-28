@@ -174,8 +174,19 @@ def test_payment_review_and_receive_are_safe(modern):
 def test_orderbook_and_derived_charts_share_exact_market(modern):
     app,w=modern
     order=open_page(app,w,"OrderBook")
-    pump(app,lambda:order.bids_table.rowCount()==2)
-    assert "Best bid 1.2" in order.spread_label.text()
+    # The production offline guard must prevent all network reads. This test
+    # explicitly activates the injected in-memory provider for the book only.
+    assert order.bids_table.rowCount()==0
+    assert "Offline" in order.status_label.text()
+    w.offline=False
+    try:
+        order._fetch_orderbook()
+        pump(app,lambda:order.bids_table.rowCount()==2)
+        assert "Best bid 1.2" in order.bid_label.text()
+        assert "Best ask 1.3" in order.ask_label.text()
+    finally:
+        # Keep every real historical data request disabled during this test.
+        w.offline=True
     charts=open_page(app,w,"DexCharting")
     candle=charts.notebook.widget(0).chart_widget
     candles=[dict(open_time=1798243200+i*3600,open=str(1+i/10),high=str(1.2+i/10),
@@ -224,3 +235,4 @@ def test_public_snapshot_preserves_validated_decimal_liabilities():
     assert s.balances[1].limit==Decimal("10")
     record["balances"][0]["selling_liabilities"]="-1"
     with pytest.raises(ObservationError): fetch_account(A,"testnet",get=get)
+

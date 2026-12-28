@@ -57,6 +57,38 @@ try:
         app.processEvents()
         frame = getattr(import_module("src.modules.frames." + module), name)
         assert home.tab_widget.widget(index).findChild(frame) is not None, title
+    # The original installed DexCharting entry now hosts the unified terminal.
+    from src.modules.frames.charts import Charts
+    home.tab_widget.setCurrentIndex(list(FRAME_MODULES).index("DexCharting"))
+    app.processEvents()
+    desk=home.tab_widget.currentWidget().findChild(Charts)
+    assert desk is not None and desk.splitter.count()==4 and desk.activity.count()==4
+    assert desk.ticket.pair==desk.depth.pair_selector.currentData()==desk.recent.pair
+    assert not desk.ticket.review.isEnabled()
+    assert not desk.grab().isNull()
+    print("Installed wheel: integrated Stellar DEX terminal opens offline.")
+    # Each newly added institutional tool must import and construct from the
+    # installed wheel, with the offline fixture blocking all live operations.
+    from PySide6.QtCore import QSettings
+    from src.modules.frames.market_intelligence_dialog import MarketIntelligenceDialog
+    from src.modules.frames.portfolio_exposure import PortfolioExposureDialog
+    from src.modules.frames.market_watchlist_dialog import MarketWatchlistDialog
+    from src.modules.frames.execution_monitor_dialog import ExecutionMonitorDialog
+    from src.modules.frames.wallet_operation_dialog import PendingOperationJournal
+    from stellarbot_app.market_watchlist import terminal_pairs
+    catalog=terminal_pairs(window.bot._create_trading_pairs())
+    settings=QSettings(str(Path("wheel-smoke-market.ini").resolve()),QSettings.IniFormat)
+    journal=PendingOperationJournal(QSettings(str(Path("wheel-smoke-operations.ini").resolve()),QSettings.IniFormat))
+    dialogs=(MarketIntelligenceDialog(home,window,catalog),
+             PortfolioExposureDialog(home,window),
+             MarketWatchlistDialog(home,window,catalog,settings=settings),
+             ExecutionMonitorDialog(home,window,journal=journal))
+    for dialog in dialogs:
+        dialog.show()
+        app.processEvents()
+        assert not dialog.grab().isNull()
+        dialog.reject()
+    print("Installed wheel: four institutional-tool dialogs open offline.")
     window.logout()
     assert isinstance(window.current_frame, Login)
     assert window.bot is None
@@ -64,3 +96,4 @@ finally:
     window.close()
     app.processEvents()
 print("Installed wheel: login and all 16 existing frames verified offline.")
+
