@@ -1,4 +1,5 @@
 """In-workspace authorization. No transaction or network request originates here."""
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout
 from stellar_sdk import Keypair
 
@@ -16,10 +17,21 @@ class TradingAuthorizationDialog(QDialog):
         self._candidate = None
         self.approved=False
         self.setWindowTitle("Enable manual trading")
+        self.setObjectName("tradingAuthorization")
+        self.setStyleSheet("""
+            QDialog#tradingAuthorization { background:#0D1725; }
+            QCheckBox { color:#E4EEF9; spacing:8px; font-weight:600; }
+        """)
         self.setMinimumWidth(430)
+        self.setMaximumWidth(580)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(18,16,18,16)
+        layout.setSpacing(9)
         layout.addWidget(label("Enable trading", "workspaceHeading"))
-        layout.addWidget(label(f"{network.upper()} · {account}", "workspaceChip"))
+        self.scope_label=label(f"{network.upper()} · {account[:28]}\n{account[28:]}", "workspaceChip")
+        self.scope_label.setToolTip(account)
+        self.scope_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.scope_label)
         if existing:
             layout.addWidget(label(
                 "Your verified local signing session is still active. Enable manual orders for its remaining time. "

@@ -87,6 +87,9 @@ def test_active_mainnet_signer_can_grant_manual_permission_without_key_or_extens
     assert not window.manual_trading_ready()
     def exec_dialog(self):
         assert self.existing and self.secret.isHidden() and not self.secret.isEnabled()
+        assert self.scope_label.toolTip()==ACCOUNT
+        assert ACCOUNT==self.scope_label.text().split(" · ",1)[1].replace("\n","")
+        assert "#0D1725" in self.styleSheet()
         assert not self.enable.isEnabled()
         self.consent.setChecked(True)
         self.enable.click()
