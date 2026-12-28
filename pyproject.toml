@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stellarbot"
-version = "1.1.0rc8"
+version = "1.1.0rc9"
 description = "Stellar account monitoring and trading research desktop application"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -17,6 +17,7 @@ dependencies = [
     "qrcode>=8,<9",
     "requests==2.34.2",
     "stellar-sdk==17.1.0",
+    "keyring>=25.7,<26",
 ]
 [project.optional-dependencies]
 test = ["pytest>=8,<10", "pytest-cov>=6,<8", "build>=1.2,<2", "twine>=6,<7", "pip-audit>=2.9,<3"]

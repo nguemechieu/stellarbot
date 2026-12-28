@@ -21,6 +21,7 @@ from src.modules.frames.theme_manager import ThemeManager
 from stellarbot_app.brand import brand_icon, DESKTOP_STYLE
 from src.modules.frames.workspace_ui import WORKSPACE_STYLE
 from stellarbot_app.public_account import fetch_account
+from stellarbot_app.workspace_preferences import WorkspacePreferences
 
 
 # ============================================================
@@ -123,6 +124,17 @@ class StellarBot(QMainWindow):
         self.setStyleSheet(DESKTOP_STYLE + WORKSPACE_STYLE)
         self.setMinimumSize(860, 580)
         self.setGeometry(100, 100, 1550, 850)
+        self.window_preferences=WorkspacePreferences()
+        saved_size=self.window_preferences.get("window_size")
+        if saved_size:
+            screen=QApplication.primaryScreen()
+            area=screen.availableGeometry() if screen is not None else None
+            w,h=saved_size
+            if area is not None:
+                w,h=min(w,max(860,area.width())),min(h,max(580,area.height()))
+            self.resize(w,h)
+        if self.window_preferences.get("maximized",False):
+            self.setWindowState(QtCore.Qt.WindowState.WindowMaximized)
 
         # --- Logger ---
         logging.basicConfig(level=logging.INFO,
@@ -248,6 +260,9 @@ class StellarBot(QMainWindow):
         self.logout(show_login=False)
         self.account_id, self.network = snapshot.account_id, snapshot.network
         self.account_snapshot = snapshot
+        from stellarbot_app.research import ResearchConfig
+        config=WorkspacePreferences.from_controller(self).get("research_config")
+        self.research_config=ResearchConfig(**config) if config else ResearchConfig()
         self.bot = self.bot_factory(self, snapshot=snapshot)
         self.server = self.bot.server
         if signing_session is not None:
@@ -340,6 +355,8 @@ class StellarBot(QMainWindow):
         self.account_id = ""
         self.network = None
         self.account_snapshot = None
+        from stellarbot_app.research import ResearchConfig
+        self.research_config=ResearchConfig()
         if self.research_window is not None:
             retired = self.research_window
             self.research_window = None
@@ -402,6 +419,11 @@ class StellarBot(QMainWindow):
         if self.bot is not None:
             self.bot.stop()
 
+    def remember_research_config(self,config):
+        config.values()
+        self.research_config=config
+        return WorkspacePreferences.from_controller(self).set("research_config",dict(config.__dict__))
+
     def run_backtest(self):
         self.open_research()
 
@@ -458,6 +480,9 @@ class StellarBot(QMainWindow):
     def closeEvent(self, event: QtGui.QCloseEvent):
         """Graceful shutdown."""
         self._closing = True
+        geometry=self.normalGeometry() if self.isMaximized() else self.geometry()
+        self.window_preferences.set("window_size",[geometry.width(),geometry.height()])
+        self.window_preferences.set("maximized",self.isMaximized())
         self.logger.info("Shutting down StellarBot...")
         try:
             self.logout(show_login=False)

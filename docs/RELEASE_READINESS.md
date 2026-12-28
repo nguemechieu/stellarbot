@@ -1,4 +1,4 @@
-# Release candidate 1.1.0rc8
+# Release candidate 1.1.0rc9
 
 | Feature | State |
 |---|---|
@@ -14,7 +14,8 @@
 | Horizon historical import | Actual Mainnet network and ledger bounds, 48 hourly XLM/USDC candles with zero missing buckets verified; licensing and independent data integrity review still pending |
 | Other existing indicators and research tools | Preserved legacy source; not shipped until individually validated |
 | Packaging and deployment | Wheel and source distribution; CI Linux and Windows matrix, Docker offscreen smoke. No publish or deploy |
-| Credentials | Potential historical exposure. Rotation and history review required by owner |
+| Credentials | Optional exact-account/network OS credential vault, explicit saved-secret sign-in and deletion; mocked backend and GUI tests; physical OS vault verification pending. Potential historical exposure still requires rotation and history review |
+| Workspace preferences | Local typed account/network settings and window geometry; restores presentation only, not order terms or signing privileges |
 | Third-party news / Telegram | No default keys; legacy outbound actions disabled. Reauthorization and consent needed |
 
 Release acceptance: confirm CI on the exact commit, clean dependency audit, installed-wheel smoke, physical desktop tests, then owner review. A future trading release additionally needs execution lifecycle, funds/reserve/trustline preflight, precise assets, user-authorized signing, durable idempotency, confirmed settlement and controlled Testnet rehearsal. Never lower gates or treat paper signals as orders. Do not publish this candidate without approval.

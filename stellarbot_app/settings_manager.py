@@ -16,7 +16,11 @@ class SettingsManager:
             return {}
         account = settings.get("account_id", "")
         remember = settings.get("remember_me") is True and valid_account(account)
-        return {"remember_me": remember, "account_id": account if remember else ""}
+        result={"remember_me": remember, "account_id": account if remember else ""}
+        network=settings.get("network")
+        if network in ("mainnet","testnet"):
+            result["network"]=network
+        return result
 
     @classmethod
     def save_settings(cls, settings):

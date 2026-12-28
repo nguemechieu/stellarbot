@@ -8,6 +8,7 @@ from src.modules.frames.chart_canvas import MarketCanvas
 from src.modules.frames.workspace_ui import style_layout,label,secondary,status_message,LatestQuery
 from stellar_sdk import Asset
 from stellarbot_app.market_data import acquire_history
+from stellarbot_app.workspace_preferences import WorkspacePreferences
 
 
 class DexTradingChart(QFrame):
@@ -18,6 +19,7 @@ class DexTradingChart(QFrame):
         self.controller=controller
         self.embedded_ticket=embedded_ticket
         self.bot=controller.bot
+        self.preferences=WorkspacePreferences.from_controller(controller)
         self.base_asset,self.counter_asset=pair or (Asset.native(),self.bot.buying)
         self.df=pd.DataFrame()
         self.canvas=MarketCanvas(self.df,"candle",self)
@@ -40,7 +42,7 @@ class DexTradingChart(QFrame):
         self.interval=QComboBox()
         for name,sec in (("5m",300),("15m",900),("1h",3600),("4h",14400),("1d",86400)):
             self.interval.addItem(name,sec)
-        self.interval.setCurrentIndex(2)
+        self.interval.setCurrentIndex(self.interval.findData(self.preferences.get("candle_interval",3600)))
         self.interval.currentIndexChanged.connect(self._interval_changed)
         controls.addWidget(self.interval)
         controls.addWidget(secondary("Refresh",self._refresh_data))
@@ -50,10 +52,12 @@ class DexTradingChart(QFrame):
         tools=QHBoxLayout()
         tools.addWidget(secondary("Save chart",self._save_chart))
         self.indicators=QCheckBox("EMA / SMA")
-        self.indicators.setChecked(True)
+        self.indicators.setChecked(self.preferences.get("indicators",True))
+        self.canvas.show_indicators=self.indicators.isChecked()
         self.indicators.toggled.connect(self._toggle_indicators)
         self.volume=QCheckBox("Volume")
-        self.volume.setChecked(True)
+        self.volume.setChecked(self.preferences.get("volume",True))
+        self.canvas.show_volume=self.volume.isChecked()
         self.volume.toggled.connect(self._toggle_volume)
         tools.addWidget(self.indicators)
         tools.addWidget(self.volume)
@@ -83,15 +87,23 @@ class DexTradingChart(QFrame):
         self.status_label=label("Awaiting completed candles","workspaceStatus")
         layout.addWidget(self.status_label)
 
+    def _save(self,key,value):
+        if (self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==
+                (self.preferences.network,self.preferences.account)):
+            self.preferences.set(key,value)
+
     def _toggle_indicators(self, enabled):
+        self._save("indicators",enabled)
         self.canvas.show_indicators=enabled
         self.canvas.update()
 
     def _toggle_volume(self, enabled):
+        self._save("volume",enabled)
         self.canvas.show_volume=enabled
         self.canvas.update()
 
     def _interval_changed(self):
+        self._save("candle_interval",self.interval.currentData())
         self.query.invalidate()
         self.df=pd.DataFrame()
         self.canvas.set_frame(self.df)

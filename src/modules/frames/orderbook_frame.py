@@ -6,6 +6,7 @@ from stellarbot_app.wallet_operations import _price, WalletOperationError
 from datetime import datetime, timezone
 import json
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
+from stellarbot_app.workspace_preferences import WorkspacePreferences
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QDialog,QPlainTextEdit,QScrollArea
@@ -40,6 +41,7 @@ class OrderBookFrame(QFrame):
         self.embedded=embedded
         self.bot=controller.bot
         self.scope=(controller.network,controller.account_id)
+        self.preferences=WorkspacePreferences.from_controller(controller)
         self.server=self.bot.server
         self.orderbook_data={}
         self.observed_at=None
@@ -182,11 +184,18 @@ class OrderBookFrame(QFrame):
 
     def _load_pairs(self):
         self.pair_selector.clear()
-        pairs=self.bot._create_trading_pairs()
+        pairs=list(self.bot._create_trading_pairs())
+        saved=self.preferences.pair("orderbook_pair")
+        if saved and saved not in pairs:
+            pairs.append(saved)
         labels=pair_labels(pairs)
         for pair in pairs:
             self.pair_selector.addItem(labels[pair_key(pair)],pair)
             self.pair_selector.setItemData(self.pair_selector.count()-1,pair_tooltip(pair),Qt.ItemDataRole.ToolTipRole)
+        for index in range(self.pair_selector.count()):
+            if self.pair_selector.itemData(index)==saved:
+                self.pair_selector.setCurrentIndex(index)
+                break
 
     def set_market(self,pair):
         """Bind an embedded book to the exact active chart market."""
@@ -207,6 +216,10 @@ class OrderBookFrame(QFrame):
         self.observation_changed.emit()
 
     def _on_pair_changed(self):
+        pair=self.pair_selector.currentData()
+        if (not self.embedded and pair and self.controller.bot is self.bot
+                and (self.controller.network,self.controller.account_id)==self.scope):
+            self.preferences.set("orderbook_pair",list(pair_text(pair)))
         self.query.invalidate()
         self.bids_table.setRowCount(0)
         self.asks_table.setRowCount(0)

@@ -76,3 +76,7 @@ submission. Multisignature or unsupported operations require an external wallet.
 No operation is automatically retried. Payment review remains non-executing. The separate optional [automated bot mandate](BOT_EXECUTION.md) permits bounded direct conversions without individual confirmations, only after specific start authorization.
 The private key is in process memory only, not a guarantee against malware,
 memory dumps or swap. Use a trusted external wallet for substantial funds.
+
+### Optional remembered secret and preferences
+
+After entering the matching local secret, opt in to **Remember secret in this device’s secure credential vault** if you wish. The next time, explicitly select **Trade with saved secret** for the same public account and network. If the OS credential vault is unavailable, use normal masked sign-in; the application never falls back to plaintext storage. **Forget saved secret** removes the credential. Lock or log out to separately revoke active signing authority. No private key, order amount, limit price, transaction draft, or authorization grant is saved in workspace preferences. Window layout, exact market, chart and safe trading/research selections restore locally.

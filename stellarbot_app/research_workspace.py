@@ -342,6 +342,9 @@ class ResearchWorkspace(QMainWindow):
         except ResearchError as exc:
             self._message(str(exc), True)
             return
+        remember=getattr(self.parent(),"remember_research_config",None)
+        if callable(remember):
+            remember(config)
         self._cancelled = Event()
         self._active_generation = self._generation
         self._set_busy(True)
