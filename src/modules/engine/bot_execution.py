@@ -5,19 +5,17 @@ from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_DOWN
 from os import environ
 from time import time
 import hashlib
-import requests
-from stellar_sdk import Account, TransactionBuilder, TransactionEnvelope
 
-from stellarbot_app.dex_orders import _funding, _pair
+from stellarbot_app.dex_orders import _pair
+from stellarbot_app.dex_conversion import prepare_atomic_conversion, verify_atomic_conversion
 from stellarbot_app.market_watchlist import scan_watchlist, pair_text
 from stellarbot_app.wallet_operations import (
-    PASSPHRASES, WalletOperationError, amount, _context, _finish, submit_signed,
+    WalletOperationError, amount, _context, submit_signed,
 )
 from stellarbot_app.execution_monitor import observe_execution
 from src.modules.engine.session_signing import verify_local_submission
 
 STROOP=Decimal("0.0000001")
-MAX_FEE=100_000
 
 
 def network_allowed(network):
@@ -94,59 +92,19 @@ def prepare_conversion(intent, *, getter=None):
     (base,quote),qty,cap=m.validate()
     if intent.side not in ("BUY","SELL") or qty!=intent.quantity or not 0<intent.quote_bound<=cap:
         raise WalletOperationError("Conversion exceeds authorized limits.")
-    getter=getter or requests.get
-    row,reserve,fee=_context(m.network,m.account,getter)
-    source,dest=(quote,base) if intent.side=="BUY" else (base,quote)
-    spend,receive=(intent.quote_bound,qty) if intent.side=="BUY" else (qty,intent.quote_bound)
-    _funding(row,reserve,fee,source,dest,spend,receive,False)
-    # Short bounded lifetime: never leave an offer or sign beyond the mandate.
-    expires=min(int(time())+30,m.expires)
-    if expires<=int(time())+5:
-        raise WalletOperationError("Not enough time remains in this mandate.")
-    builder=TransactionBuilder(Account(m.account,int(row["sequence"])),PASSPHRASES[m.network],base_fee=fee)
-    builder.add_time_bounds(0,expires)
-    if intent.side=="BUY":
-        builder.append_path_payment_strict_receive_op(
-            m.account,source,str(spend),dest,str(receive),[])
-    else:
-        builder.append_path_payment_strict_send_op(
-            m.account,source,str(spend),dest,str(receive),[])
-    return _finish(builder,m.network,m.account,expires,
-        f"Bot {intent.side}: {m.base} / {m.quote}; base {qty}; quote bound {intent.quote_bound}")
+    return prepare_atomic_conversion(m.network,m.account,intent.side,m.base,m.quote,qty,
+        intent.quote_bound,m.expires,f"Bot {intent.side}: {m.base} / {m.quote}; base {qty}; quote bound {intent.quote_bound}",
+        getter=getter,context_reader=_context)
 
 
 def verify_conversion(prepared,intent):
     m=intent.mandate
-    (base,quote),qty,cap=m.validate()
-    try:
-        if intent.candle!=int(time())//3600*3600-3600:
-            raise ValueError
-        e=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[m.network])
-        t=e.transaction
-        if (prepared.network!=m.network or prepared.account!=m.account or e.hash_hex()!=prepared.tx_hash
-                or e.signatures or t.source.account_id!=m.account or t.source.account_muxed_id is not None or len(t.operations)!=1
-                or t.fee>MAX_FEE or t.fee<100 or t.preconditions.time_bounds.max_time!=prepared.expires
-                or not int(time())<prepared.expires<=min(int(time())+30,m.expires)
-                or intent.quantity!=qty or not 0<intent.quote_bound<=cap):
-            raise ValueError
-        op=t.operations[0]
-        if (op.source is not None or op.path or op.destination.account_id!=m.account
-                or op.destination.account_muxed_id is not None):
-            raise ValueError
-        if intent.side=="BUY":
-            valid=(type(op).__name__=="PathPaymentStrictReceive" and op.send_asset==quote
-                   and op.dest_asset==base and Decimal(op.send_max)==intent.quote_bound
-                   and Decimal(op.dest_amount)==qty)
-        elif intent.side=="SELL":
-            valid=(type(op).__name__=="PathPaymentStrictSend" and op.send_asset==base
-                   and op.dest_asset==quote and Decimal(op.send_amount)==qty
-                   and Decimal(op.dest_min)==intent.quote_bound)
-        else:
-            valid=False
-        if not valid:
-            raise ValueError
-    except (ValueError,AttributeError,TypeError,InvalidOperation,KeyError):
-        raise WalletOperationError("The conversion differs from the authorized intent.") from None
+    _,qty,cap=m.validate()
+    if (intent.candle!=int(time())//3600*3600-3600 or intent.quantity!=qty
+            or not 0<intent.quote_bound<=cap):
+        raise WalletOperationError("The conversion differs from the authorized intent.")
+    verify_atomic_conversion(prepared,m.network,m.account,intent.side,m.base,m.quote,qty,
+        intent.quote_bound,m.expires)
 
 
 class BotExecutor:

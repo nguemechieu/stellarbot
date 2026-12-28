@@ -23,7 +23,7 @@ At login, a matching secret plus **Enable local signing for 15 minutes** authori
 
 ## Order placement
 
-See the [DEX orders guide](../DEX_ORDERS.md) for behavior on the installed release. The RC3 candidate adds a direct workflow: choose the exact pair and side, enter quantity and limit price, then click **Place limit Buy/Sell**. The click authorizes only those terms, with internal envelope construction, signing and checks. No raw XDR entry or second confirmation is shown in this flow. This does not activate Mainnet, waive signing, guarantee a fill or make unsupported multisignature operations locally executable. Non-order wallet operations retain their separate review controls.
+See the [DEX orders guide](../DEX_ORDERS.md) for behavior on the installed release. The RC4 candidate adds Market/Limit selection: choose the exact pair, side and order type. Limit accepts manual or current-book price; Market requires a fresh book quote, amount and explicit price bounds. Click **Place market/limit Buy/Sell**. The click authorizes only those terms, with internal envelope construction, signing and checks. No raw XDR entry or second confirmation is shown in this flow. This does not activate Mainnet, waive signing, guarantee a fill or make unsupported multisignature operations locally executable. Non-order wallet operations retain their separate review controls.
 
 A ledger success can mean a limit offer was placed, partially filled, or fully filled; verify Active Offers, Trade History and account balances. Never repeat an uncertain submission to force execution.
 

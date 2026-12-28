@@ -1,6 +1,8 @@
 """Wallet-authorized Stellar Classic limit offers and exact intent validation."""
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, localcontext
+from fractions import Fraction
+import re
 
 import requests
 from stellar_sdk import Price, ManageBuyOffer, ManageSellOffer, TransactionEnvelope
@@ -80,6 +82,18 @@ def _pair(account, first, second):
     return a, b
 
 
+
+def order_price(value):
+    """Support an explicit exact Horizon rational or a user's decimal limit."""
+    if isinstance(value,str) and re.fullmatch(r"[0-9]{1,10}/[0-9]{1,10}",value):
+        n,d=map(int,value.split("/"))
+        if not 0<n<2**31 or not 0<d<2**31:
+            raise WalletOperationError("Price ratio is outside Stellar's supported bounds.")
+        exact=Fraction(n,d)
+        return Price(exact.numerator,exact.denominator)
+    return _price(value)
+
+
 def _ceil_product(quantity, price):
     with localcontext() as ctx:
         ctx.prec = 60
@@ -116,7 +130,7 @@ def prepare_limit(network, account, side, base, quote, quantity, limit_price, *,
         raise WalletOperationError("Choose buy or sell.")
     getter = requests.get if getter is None else getter
     base_asset, quote_asset = _pair(account, base, quote)
-    size, price = amount(quantity), _price(limit_price)
+    size, price = amount(quantity), order_price(limit_price)
     notional = _ceil_product(size, price)
     selling, buying = (quote_asset, base_asset) if side == "buy" else (base_asset, quote_asset)
     spend, receive = (notional, size) if side == "buy" else (size, notional)
@@ -142,7 +156,7 @@ def verify_limit_intent(prepared, side, base, quote, quantity, limit_price):
         if side not in ("buy","sell"):
             raise ValueError
         base_asset,quote_asset=_pair(prepared.account,base,quote)
-        size,price=amount(quantity),_price(limit_price)
+        size,price=amount(quantity),order_price(limit_price)
         envelope=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
         tx=envelope.transaction
         op,=tx.operations
