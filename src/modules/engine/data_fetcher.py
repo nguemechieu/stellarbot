@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 import time
 from typing import Optional, List, Dict, Tuple
@@ -200,11 +201,10 @@ class DataFetcher:
 
 
     def get_accounts(self):
-        data_ = self.server.accounts().account_id(account_id=self.controller.account_id).for_signer(
-            signer=self.controller.secret_key).call()
+        data_ = self.server.accounts().account_id(account_id=self.controller.account_id).call()
         self.logger.info(f"Account data retrieved for account: {self.account_id}")
         #Filter out offers with no price
-        data_ = [record for record in data_['offers'] if record['price']]
+        data_ = [record for record in data_['balances']]
         self.logger.info(f"Filtered offers: {len(data_)}")
         self.logger.info(f"Number of offers: {len(data_)}")
         self.controller.server_msg['message'] = f"Number of offers: {len(data_)} from account: {self.account_id}"
@@ -231,8 +231,7 @@ class DataFetcher:
         return self.server.operations().for_account(self.account_id).limit(200).call()['_embedded']['records']
 
     def get_trades(self):
-        trades = self.server.trades().for_account(account_id=self.account_id).for_signer(
-            signer=self.controller.secret_key).limit(200).call()['_embedded']['records']
+        trades = self.server.trades().for_account(account_id=self.account_id).limit(200).call()['_embedded']['records']
         return trades
 
     def get_account_transaction_history(self):
@@ -272,11 +271,13 @@ class DataFetcher:
         url = "https://newsapi.org/v2/top-headlines"
         parms = {
             "q": "bitcoin",
-            "apiKey": "401ac9bf2f34448e876ff0426715db8f",
+            "apiKey": os.environ.get("STELLARBOT_NEWS_API_KEY", ""),
             "sortBy": "popularity",
             "country": "us"
         }
-        response = requests.get(url, parms)
+        if not parms["apiKey"]:
+            return []
+        response = requests.get(url, params=parms, timeout=8)
         if response.status_code != 200:
             logging.error(
                 f"Error fetching forex news: {response.status_code}"
@@ -321,8 +322,7 @@ class DataFetcher:
             accounts = (
                 self.server.accounts()
                 .account_id(account_id=self.controller.account_id)
-                .for_signer(signer=self.controller.secret_key)
-                .call()["_embedded"]["records"]
+                .call()["balances"]
             )
             return accounts
         except Exception as e:

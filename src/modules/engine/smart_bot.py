@@ -37,15 +37,14 @@ class SmartBot:
         self.controller = controller
         self.logger = self._setup_logger()
         self.running = False
-        self.test_mode = False
+        self.test_mode = True
         self.interval_seconds = 60
         self.resolution = 3600000  # 1h
 
         # --- Stellar Setup ---
         self.server = Server("https://horizon.stellar.org")
         self.account_id = controller.account_id
-        self.secret_key = controller.secret_key
-        self.keypair = Keypair.from_secret(self.secret_key)
+        self.keypair = Keypair.from_public_key(self.account_id)
         self.account = self.server.load_account(self.account_id)
 
         # --- Default pair ---
@@ -116,15 +115,7 @@ class SmartBot:
     # START/STOP
     # ===============================================================
     def start(self):
-        """Launch trading loop and data updaters."""
-        if self.running:
-            self.logger.warning("Bot already running.")
-            return
-        self.running = True
-        self.thread = threading.Thread(target=self._run_loop, name="SmartBotMain", daemon=True)
-        self.thread.start()
-        self._start_background_updaters()
-        self.logger.info("🚀 SmartBot started.")
+        raise RuntimeError("Legacy automated trading is disabled in this release candidate.")
 
     def stop(self):
         """Stop trading and background updates."""
@@ -223,26 +214,8 @@ class SmartBot:
     # EXECUTION
     # ===============================================================
     def execute_trade(self, signal: dict):
-        """Execute or simulate a trade."""
-        side, pair, amount, price = signal["side"], signal["pair"], signal["amount"], signal["price"]
-        self.logger.info(f"🔹 {side} {amount} {pair} @ {price}")
-        if self.test_mode:
-            self._record_trade(pair, side, amount, price, "TEST", "OK")
-            return
-
-        try:
-            account = self.server.load_account(self.keypair.public_key)
-            txb = TransactionBuilder(account, Network.PUBLIC_NETWORK_PASSPHRASE, base_fee=100)
-            offer = ManageSellOffer(
-                selling=self.selling, buying=self.buying, amount=str(amount), price=str(price), offer_id=0
-            )
-            tx = txb.append_operation(offer).set_timeout(30).build()
-            tx.sign(self.keypair)
-            resp = self.server.submit_transaction(tx)
-            self._record_trade(pair, side, amount, price, resp.get("hash"), "SUCCESS")
-        except Exception as e:
-            self._record_trade(pair, side, amount, price, "N/A", "FAILED")
-            self.logger.error(f"Trade failed: {e}")
+        """Legacy strategy output is research evidence only, never an order."""
+        raise RuntimeError("Trading is disabled pending signing and reconciliation verification.")
 
     def _record_trade(self, pair, side, amount, price, tx_hash, result):
         with self._lock:

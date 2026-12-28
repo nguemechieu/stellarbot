@@ -1,44 +1,10 @@
-# Base image with Ubuntu
-FROM ubuntu:latest
-
-# Set environment variables
-ENV DEBIAN_FRONTEND=noninteractive
-ENV LANG=C.UTF-8
-ENV PATH="/root/.local/bin:$PATH"
-
-# Update and install essential tools
-RUN apt-get update 
-RUN apt-get install -y \
-    build-essential \
-    curl \
-    wget \
-    git \
-    vim \
-    nano \
-    python3 \
-    python3-pip \
-    nodejs \
-    npm \
-    docker.io \
-    docker-compose \
-    ssh \
-    unzip \
-    zip \
-    && apt-get clean
-    # Install Angular CLI globally
-RUN npm install -g @angular/cli \
-    && apt-get update && apt-get install -y python3-venv python3-pip \
-    && python3 -m venv /opt/venv \
-    && /opt/venv/bin/pip install virtualenv \
-    && mkdir -p /workspace
-
-# Update package lists and install the latest version of OpenJDK
-RUN  apt-get install -y openjdk-11-jdk && rm -rf /var/lib/apt/lists/*
-
-
-# Set working directory
-WORKDIR /workspace
-EXPOSE 3000
-EXPOSE 8080
-# Default entrypoint
-CMD ["bash"]
+FROM python:3.12-slim
+ENV QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1
+RUN apt-get update && apt-get install -y --no-install-recommends libegl1 libgl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libxkbcommon0 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY pyproject.toml README.md SECURITY.md LICENSE MANIFEST.in stellarbot.py ./
+COPY stellarbot_app/ stellarbot_app/
+RUN python -m pip install --no-cache-dir .
+RUN useradd --create-home appuser
+USER appuser
+CMD ["stellarbot", "--smoke-test"]

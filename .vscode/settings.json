@@ -1,6 +1,0 @@
-{
-    "workbench.colorTheme": "Default Dark+",
-    "python.analysis.extraPaths": [
-        "./src"
-    ]
-}

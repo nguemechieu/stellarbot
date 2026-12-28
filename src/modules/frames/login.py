@@ -88,7 +88,9 @@ class Login(QtWidgets.QFrame):
         layout.addWidget(self.account_id_entry, 1, 1, 1, 2)
 
         layout.addWidget(QLabel("Secret Key:"), 2, 0)
-        self.secret_key_entry.setPlaceholderText("Enter your Secret Key")
+        self.secret_key_entry.setPlaceholderText("Secret-key login disabled")
+        self.secret_key_entry.setEnabled(False)
+        self.password_toggle_btn.setEnabled(False)
         self.secret_key_entry.setEchoMode(QtWidgets.QLineEdit.Password)
         layout.addWidget(self.secret_key_entry, 2, 1)
         self.password_toggle_btn.clicked.connect(self._toggle_password_visibility)
@@ -120,10 +122,6 @@ class Login(QtWidgets.QFrame):
     def _restore_settings(self) -> None:
         if acc := self.settings.get("account_id"):
             self.account_id_entry.setText(acc)
-            self.controller.account_id = acc
-        if key := self.settings.get("secret_key"):
-            self.secret_key_entry.setText(key)
-            self.secret_key_entry.setEchoMode(QtWidgets.QLineEdit.Password)
 
     # ------------------------------------------------------------------
     # Network Check
@@ -151,86 +149,22 @@ class Login(QtWidgets.QFrame):
     # Login Logic
     # ------------------------------------------------------------------
     def _login(self) -> None:
-        """Validate and log in the user."""
-        account_id = self.account_id_entry.text().strip()
-        secret_key = self.secret_key_entry.text().strip()
-
-        if not is_valid_stellar_secret(secret_key):
-            return self._update_info("Invalid Stellar Secret Key!", "red")
-        if not is_valid_stellar_account_id(account_id):
-            return self._update_info("Invalid Stellar Account ID!", "red")
-
-
-        self._update_info("Validating credentials...", "blue")
-
-        try:
-            self._save_user_settings()
-            self.controller.account_id = account_id
-            self.controller.secret_key = secret_key
-
-            self.controller.bot= SmartBot(self.controller)
-
-
-
-
-            self._update_info("✅ Login successful!", "green")
-            QtCore.QTimer.singleShot(800, lambda: self.controller.show_frame("Home"))
-        except Exception as e:
-            self._update_info(f"❌ Login failed: {e}", "red")
+        self._update_info("Use the supported public-account monitor; secret-key login is disabled.", "red")
 
     # ------------------------------------------------------------------
     # Account Creation
     # ------------------------------------------------------------------
     def _create_new_account(self) -> None:
-        """Generate a new Stellar account and display a dialog."""
-        kp = Keypair.random()
-        dialog = QDialog(self)
-        dialog.setWindowTitle("New Stellar Account")
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("🎉 New Stellar Account Created"))
-        layout.addWidget(QLabel(f"Account ID: {kp.public_key}"))
-        layout.addWidget(QLabel(f"Secret Key: {kp.secret}"))
-
-        save_btn = QPushButton("💾 Save to CSV")
-        save_btn.clicked.connect(lambda: self._save_account_to_csv(kp.public_key, kp.secret))
-        layout.addWidget(save_btn)
-
-        close_btn = QPushButton("Close")
-        close_btn.clicked.connect(dialog.close)
-        layout.addWidget(close_btn)
-
-        dialog.setLayout(layout)
-        dialog.exec()
+        self._update_info("Provisioning is disabled pending secure recovery design.", "red")
 
     def _save_account_to_csv(self, account_id: str, secret_key: str) -> None:
-        """Save generated Stellar keys to a CSV file."""
-        file_path, _ = QFileDialog.getSaveFileName(self, "Save Account", "", "CSV Files (*.csv)")
-        if not file_path:
-            return
-
-        try:
-            is_new = not os.path.exists(file_path)
-            with open(file_path, "a", newline="") as f:
-                writer = csv.writer(f)
-                if is_new:
-                    writer.writerow(["Account ID", "Secret Key"])
-                writer.writerow([account_id, secret_key])
-            QMessageBox.information(self, "Saved", f"✅ Account saved to:\n{file_path}")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", f"Error saving file:\n{e}")
+        raise RuntimeError("Plaintext wallet export is disabled.")
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
     def _save_user_settings(self) -> None:
-        """Persist settings if Remember Me is checked."""
-        remember = self.remember_me.isChecked()
-        data = {
-            "remember_me": remember,
-            "account_id": self.account_id_entry.text() if remember else "",
-            "secret_key": self.secret_key_entry.text() if remember else "",
-        }
-        SettingsManager.save_settings(data)
+        SettingsManager.save_settings({"remember_me": self.remember_me.isChecked(), "account_id": self.account_id_entry.text() if self.remember_me.isChecked() else ""})
 
     def _toggle_password_visibility(self) -> None:
         """Show/Hide the secret key."""

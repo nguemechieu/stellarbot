@@ -1,3 +1,8 @@
-include README.md
-recursive-include stellarbot/static *
-recursive-include stellarbot/templates *
+include LICENSE README.md SECURITY.md
+prune src
+prune .venv
+prune Lib
+prune Scripts
+prune build
+prune dist
+global-exclude *.pyc *.pyo *.db *.sqlite *.log *.pkl *.csv *.exe
