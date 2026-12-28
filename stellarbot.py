@@ -7,7 +7,9 @@ from importlib.metadata import PackageNotFoundError, version
 def main(argv=None):
     parser = argparse.ArgumentParser(description="StellarBot original desktop workspace; use stellarbot research --help for offline research")
     parser.add_argument("--version", action="store_true", help="show installed version")
-    parser.add_argument("--monitor", action="store_true", help="open the optional public-account monitor")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--monitor", action="store_true", help="open the optional public-account monitor")
+    mode.add_argument("--soroban-studio", action="store_true", help="open unsigned smart contract development without login")
     parser.add_argument("--smoke-test", action="store_true", help="open and close GUI without network")
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] == "research":
@@ -24,10 +26,17 @@ def main(argv=None):
         return 0
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    if args.soroban_studio:
+        from src.modules.frames.soroban_studio import SorobanStudio
+        window = SorobanStudio()
+        window.show()
+        if args.smoke_test:
+            QTimer.singleShot(100, window.close)
+            QTimer.singleShot(120, app.quit)
+        return app.exec()
     from src.modules.frames.legacy_app import StellarBot
     from stellarbot_app.watch_account import WatchAccountWindow
-
-    app = QApplication.instance() or QApplication([sys.argv[0]])
     window = WatchAccountWindow() if args.monitor else StellarBot(offline=args.smoke_test)
     window.show()
     if args.smoke_test:

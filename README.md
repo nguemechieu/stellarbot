@@ -194,3 +194,22 @@ See [Autonomous bot execution](docs/BOT_EXECUTION.md) for authorization, risk li
 StellarBot restores locally saved workspace, chart tabs and exact issuer-qualified market selections, chart indicators, layout, order side/type/slippage, watchlist filter and paper research settings for the same public wallet and network. Window size is device-wide. Preferences never include order amounts or limit prices, signing grants, or private keys. Use Preferences to reset the selected wallet’s workspace preferences without deleting activity history.
 
 At trading sign-in, select **Remember secret in this device’s secure credential vault** if desired. On a later login, explicitly choose **Trade with saved secret** for that exact wallet and network. The supported stores are Windows Credential Manager, macOS Keychain and Linux Secret Service; an unavailable store disables this option, with no plaintext fallback. Use **Forget saved secret** to delete the credential; this does not end an already-active signer, so also lock or log out if needed. No auto-login, auto-trade, or persistent trading authorization is granted. Trust the security of your operating-system account and device.
+
+### Soroban Studio (local development)
+
+Open **Tools → Soroban Studio** in the desktop workspace, or run
+`stellarbot --soroban-studio` without connecting a wallet. Select a trusted local
+Stellar CLI and Rust Cargo installation and an empty project directory, then
+choose **Create contract**. Edit the generated Rust source in your preferred
+editor; use **Compile WASM** and **Run unit tests** to inspect real local command
+results. Existing projects can be selected by their `Cargo.toml` directory.
+
+Follow the official [Stellar CLI manual](https://developers.stellar.org/docs/tools/cli/stellar-cli)
+and [smart contract development docs](https://developers.stellar.org/docs/build/smart-contracts/overview)
+to install the appropriate Rust target and compatible SDK. This workspace is
+unsigned, uses a temporary Stellar CLI configuration without wallet aliases,
+and does not use your StellarBot login or wallet. It cannot deploy,
+upload, invoke or sign transactions. Development and any separate future
+deployment should start on Testnet. Cargo and native tooling execute with your
+OS permissions; only select trusted tools and source. A successful local
+command is not evidence of security review or on-chain deployment.

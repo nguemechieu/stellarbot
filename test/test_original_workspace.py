@@ -255,3 +255,26 @@ def test_pair_selectors_hide_issuer_but_keep_exact_assets(workspace):
     assert charts.notebook.count() == 2
     assert {charts.notebook.tabText(i) for i in range(2)} == {"XLM/USDC · 1 · candle", "XLM/USDC · 2 · candle"}
     assert {charts.notebook.widget(i).pair_key[3] for i in range(2)} == {ISSUER, issuer2}
+
+
+def test_soroban_studio_available_without_wallet_signing(workspace, monkeypatch):
+    from src.modules.frames.soroban_studio import SorobanStudio
+    from PySide6.QtWidgets import QLabel
+    app, window = workspace
+    login = window.current_frame
+    login.account_id_entry.setText(ACCOUNT)
+    login.network.setCurrentText("mainnet")
+    login.login_button.click()
+    pump(app, lambda: isinstance(window.current_frame, Home))
+    opened = []
+    def observe(dialog):
+        opened.append(dialog.windowTitle())
+        assert not dialog.trusted.isChecked()
+        assert any("No transactions" in label.text() for label in dialog.findChildren(QLabel))
+        return 0
+    monkeypatch.setattr(SorobanStudio, "exec", observe)
+    tools = next(action.menu() for action in window.current_frame.menu_bar.actions()
+                 if action.text() == "&Tools")
+    next(action for action in tools.actions() if action.text() == "Soroban Studio").trigger()
+    assert opened == ["StellarBot · Soroban Studio"]
+    assert not window.manual_trading_ready()
