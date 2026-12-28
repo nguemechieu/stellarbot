@@ -171,7 +171,7 @@ class Home(QFrame):
                 section.setFlags(Qt.NoItemFlags)
                 self.navigation.addItem(section)
                 for page in pages:
-                    item=QListWidgetItem({"OrderBook":"Order book","DexCharting":"DEX charts","Forex News":"Market news"}.get(page,page))
+                    item=QListWidgetItem({"OrderBook":"Order book","DexCharting":"DEX terminal","Forex News":"Market news"}.get(page,page))
                     index=names.index(page)
                     item.setData(Qt.UserRole,index)
                     self.navigation.addItem(item)
@@ -303,5 +303,6 @@ class Home(QFrame):
         if self.logger:
             self.logger.error(f"{message}: {exception}", exc_info=True)
         QMessageBox.critical(self, "Error", f"{message}\n{exception}")
+
 
 

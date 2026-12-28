@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from fractions import Fraction
+import json
 from time import monotonic
 
 import requests
@@ -51,6 +52,30 @@ def exact_pair(base, quote):
 
 def pair_text(pair):
     return tuple(asset_text(value) for value in pair)
+
+
+def load_watchlist(raw, catalog):
+    """Decode the same bounded account/network watchlist for dialog and desk."""
+    if raw is None:
+        return list(catalog[:4])
+    try:
+        if not isinstance(raw,str) or len(raw)>2000:
+            raise ValueError
+        rows=json.loads(raw)
+        if not isinstance(rows,list) or len(rows)>MAX_WATCH:
+            raise ValueError
+        result=[]
+        seen=set()
+        for row in rows:
+            if not isinstance(row,list) or len(row)!=2:
+                raise ValueError
+            pair=exact_pair(*row)
+            if pair_text(pair) not in seen:
+                seen.add(pair_text(pair))
+                result.append(pair)
+        return result
+    except (ValueError,TypeError):
+        return []
 
 
 def _asset_row(row):
@@ -182,3 +207,4 @@ def scan_watchlist(network,pairs,*,getter=None,now=None,clock=None):
         except WalletOperationError as exc:
             rows.append(WatchRow(identity,"UNAVAILABLE",note=str(exc)))
     return WatchReport(network,ledger,closed,tuple(rows))
+
