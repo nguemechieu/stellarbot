@@ -31,7 +31,7 @@ def _utc(seconds):
 
 
 def _asset_text(asset):
-    return f"{asset['code']} · {asset['issuer'] or 'native XLM'}"
+    return asset["code"]
 
 
 def _percent(fraction):
@@ -397,9 +397,13 @@ class ResearchWorkspace(QMainWindow):
         self.metrics["fees"].setText(report["transaction_cost_quote"])
         self.metrics["fills"].setText(str(report["simulated_fill_count"]))
         self.metrics["position"].setText(report["ending_base_position"])
+        self.evidence.setToolTip("\n".join(
+            f"{side}: {report[key]['code']} · {report[key]['issuer'] or 'native'}"
+            for side, key in (("Base", "base"), ("Quote", "quote"))
+        ))
         self.evidence.setPlainText(
             f"Strategy: {report['strategy']} · {report['network']} · {report['interval_seconds']}s\n"
-            f"Base: {_asset_text(report['base'])}\nQuote: {_asset_text(report['quote'])}\n"
+            f"Market: {_asset_text(report['base'])}/{_asset_text(report['quote'])}\n"
             f"Source: {report['source']} (user-supplied, unverified)\n"
             f"{report['candle_count']} completed candles · {_utc(report['first_open_time'])} → "
             f"{_utc(report['last_close_time'])}\nDataset SHA-256: {report['dataset_sha256']}\n"
