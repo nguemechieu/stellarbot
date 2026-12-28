@@ -23,29 +23,55 @@ def levels(payload, key):
 
 
 class OrderBookFrame(QFrame):
-    def __init__(self,parent=None,controller=None):
+    def __init__(self,parent=None,controller=None,*,embedded=False):
         super().__init__(parent)
         self.controller=controller
+        self.embedded=embedded
         self.bot=controller.bot
         self.server=self.bot.server
         self.orderbook_data={}
         layout=style_layout(self)
-        header(layout,"Order book","Current public bid and ask levels · informational price evidence, not an executable quote.")
+        if embedded:
+            layout.setContentsMargins(8,8,8,8)
+            layout.addWidget(label("Market depth","sectionTitle"))
+            layout.addWidget(label("Public SDEX levels · not executable quotes."))
+        else:
+            header(layout,"Order book","Current public bid and ask levels · informational price evidence, not an executable quote.")
         toolbar=QHBoxLayout()
         self.pair_selector=QComboBox()
-        toolbar.addWidget(self.pair_selector,1)
+        if not embedded:
+            toolbar.addWidget(self.pair_selector,1)
+        else:
+            self.pair_selector.hide()
         toolbar.addWidget(secondary("Refresh",self._fetch_orderbook))
+        toolbar.addWidget(secondary("Limit buy…",lambda:self._limit("buy")))
+        toolbar.addWidget(secondary("Limit sell…",lambda:self._limit("sell")))
         layout.addLayout(toolbar)
-        self.spread_label=label("Spread unavailable","workspaceChip")
-        layout.addWidget(self.spread_label)
-        sides=QHBoxLayout()
+        metrics=QVBoxLayout() if embedded else QHBoxLayout()
+        self.bid_label=label("Best bid —","workspaceChip")
+        self.ask_label=label("Best ask —","workspaceChip")
+        self.spread_label=label("Spread —","workspaceChip")
+        if embedded:
+            top_metrics=QHBoxLayout()
+            top_metrics.addWidget(self.bid_label,1)
+            top_metrics.addWidget(self.ask_label,1)
+            metrics.addLayout(top_metrics)
+            metrics.addWidget(self.spread_label)
+        else:
+            for metric in (self.bid_label,self.ask_label,self.spread_label):
+                metrics.addWidget(metric)
+        layout.addLayout(metrics)
+        sides=QVBoxLayout() if embedded else QHBoxLayout()
         for name,side in (("Bids","bids"),("Asks","asks")):
             col=QVBoxLayout()
-            col.addWidget(label(name,"sectionTitle"))
+            col.addWidget(label(name,"workspaceSubtitle"))
             table=QTableWidget(0,3)
-            table.setHorizontalHeaderLabels(["Price","Provider amount","Cumulative amount"])
+            table.setHorizontalHeaderLabels(["Price","Amount","Cumulative"])
             table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
             table.setAlternatingRowColors(True)
+            table.setStyleSheet("QTableWidget { background:#101D2D; alternate-background-color:#142337; color:#DCE8F5; }")
+            table.verticalHeader().setDefaultSectionSize(22 if embedded else 29)
+            table.setMinimumHeight(100)
             table.setEditTriggers(QAbstractItemView.NoEditTriggers)
             table.verticalHeader().hide()
             table.cellDoubleClicked.connect(lambda r,c,t=table:self._show_order_details(t.item(r,0).data(Qt.UserRole)))
@@ -57,12 +83,25 @@ class OrderBookFrame(QFrame):
         layout.addWidget(self.status_label)
         self.query=LatestQuery(self)
         self.query.ready.connect(self._complete)
-        self._load_pairs()
+        if not embedded:
+            self._load_pairs()
         self.pair_selector.currentIndexChanged.connect(self._on_pair_changed)
-        self._fetch_orderbook()
+        if not embedded:
+            self._fetch_orderbook()
         self.refresh_timer=QTimer(self)
-        self.refresh_timer.timeout.connect(self._fetch_orderbook)
+        self.refresh_timer.timeout.connect(lambda:self._fetch_orderbook() if self.isVisible() else None)
         self.refresh_timer.start(15000)
+
+    def _limit(self,side):
+        pair=self.pair_selector.currentData()
+        if not pair or self.controller.bot is not self.bot or getattr(self.controller,"offline",False):
+            status_message(self.status_label,"Select an online issuer-qualified market first.","unavailable")
+            return
+        from stellarbot_app.wallet_operations import asset_text
+        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
+        dialog=WalletOperationDialog(self,self.controller,side,first=asset_text(pair[0]),second=asset_text(pair[1]))
+        dialog.exec()
+        dialog.deleteLater()
 
     def _load_pairs(self):
         self.pair_selector.clear()
@@ -72,14 +111,35 @@ class OrderBookFrame(QFrame):
             self.pair_selector.addItem(labels[pair_key(pair)],pair)
             self.pair_selector.setItemData(self.pair_selector.count()-1,pair_tooltip(pair),Qt.ItemDataRole.ToolTipRole)
 
+    def set_market(self,pair):
+        """Bind an embedded book to the exact active chart market."""
+        if not self.embedded or pair==self.pair_selector.currentData():
+            return
+        self.pair_selector.blockSignals(True)
+        self.pair_selector.clear()
+        if pair:
+            self.pair_selector.addItem(f"{pair[0].code}/{pair[1].code}",pair)
+            self.pair_selector.setItemData(0,pair_tooltip(pair),Qt.ItemDataRole.ToolTipRole)
+        self.pair_selector.blockSignals(False)
+        self._on_pair_changed()
+
+    def _clear_metrics(self):
+        self.bid_label.setText("Best bid —")
+        self.ask_label.setText("Best ask —")
+        self.spread_label.setText("Spread —")
+
     def _on_pair_changed(self):
         self.bids_table.setRowCount(0)
         self.asks_table.setRowCount(0)
-        self.spread_label.setText("Spread unavailable")
+        self._clear_metrics()
+        self.orderbook_data={}
         self._fetch_orderbook()
 
     def _fetch_orderbook(self):
         pair=self.pair_selector.currentData()
+        if self.controller.bot is not self.bot or getattr(self.controller,"offline",False):
+            status_message(self.status_label,"Offline or retired session · no market read.","idle")
+            return
         if not pair:
             status_message(self.status_label,"No issuer-qualified market selected.","idle")
             return
@@ -89,7 +149,7 @@ class OrderBookFrame(QFrame):
         self.query.submit(lambda: server.orderbook(selling=base,buying=quote).limit(20).call())
 
     def _complete(self,payload,error):
-        if self.controller.bot is not self.bot:
+        if self.controller.bot is not self.bot or not self.pair_selector.currentData():
             return
         try:
             if error or not isinstance(payload,dict):
@@ -102,18 +162,20 @@ class OrderBookFrame(QFrame):
             self._populate_table(self.bids_table,bids,True)
             self._populate_table(self.asks_table,asks,False)
             self.orderbook_data=payload
-            if bids and asks:
-                bid=max(p for p,_ in bids)
-                ask=min(p for p,_ in asks)
+            bid=max((p for p,_ in bids),default=None)
+            ask=min((p for p,_ in asks),default=None)
+            self.bid_label.setText(f"Best bid {bid}" if bid is not None else "Best bid —")
+            self.ask_label.setText(f"Best ask {ask}" if ask is not None else "Best ask —")
+            if bid is not None and ask is not None:
                 if ask<bid:
                     self.spread_label.setText("Crossed book · review required")
                 else:
-                    self.spread_label.setText(f"Best bid {bid} · best ask {ask} · spread {(ask-bid)/bid*100:.4f}%")
+                    self.spread_label.setText(f"Spread {(ask-bid)/bid*100:.4f}%")
             else:
                 self.spread_label.setText("No two-sided spread available")
             status_message(self.status_label,f"{len(bids)} bids / {len(asks)} asks · {datetime.now(timezone.utc):%H:%M:%S} UTC","ready")
         except (ValueError,TypeError,KeyError,InvalidOperation,ArithmeticError):
-            self.spread_label.setText("Spread unavailable")
+            self._clear_metrics()
             self.bids_table.setRowCount(0)
             self.asks_table.setRowCount(0)
             self.orderbook_data={}
@@ -123,11 +185,17 @@ class OrderBookFrame(QFrame):
         entries=sorted(entries,reverse=is_bid,key=lambda item:item[0])
         table.setRowCount(len(entries))
         acc=Decimal(0)
+        total=sum((amount for _,amount in entries),Decimal(0))
         for i,(price,amount) in enumerate(entries):
             acc+=amount
             for j,value in enumerate((price,amount,acc)):
                 item=QTableWidgetItem(str(value))
                 item.setForeground(QColor("#69E8D1" if is_bid else "#F3A0A0"))
+                if j==2 and total>0:
+                    shade=QColor("#235A56" if is_bid else "#673747")
+                    shade.setAlpha(35+int(135*acc/total))
+                    item.setBackground(shade)
+                    item.setToolTip("Cumulative provider amount on this side of the visible book")
                 if j==0:
                     item.setData(Qt.UserRole,{"price":str(price),"amount":str(amount)})
                 table.setItem(i,j,item)
