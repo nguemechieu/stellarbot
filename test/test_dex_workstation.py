@@ -255,3 +255,73 @@ def test_wallet_balance_scope_and_stale_zero_distinction(modern):
         assert balance_display([row,row],"XLM")=="Unavailable"
     finally:
         window.offline=True
+
+
+def test_precise_small_price_book_and_stale_display(modern):
+    from fractions import Fraction
+    from src.modules.frames.orderbook_frame import levels,ticket_price
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.offline=False
+    try:
+        payload={"base":{"asset_type":"native"},
+            "counter":{"asset_type":"credit_alphanum4","asset_code":"TEST","asset_issuer":I},
+            "bids":[{"price":"0.0000000","price_r":{"n":1,"d":2000000000},"amount":"0.001"},
+                    {"price":"0.0000000","price_r":{"n":1,"d":2100000000},"amount":"0.002"}],
+            "asks":[{"price":"0.0000001","price_r":{"n":1,"d":10000000},"amount":"5"}]}
+        assert levels(payload,"bids")[0][0]==Fraction(1,2000000000)
+        window.bot.server.rows["orderbook"]=payload
+        view.depth._fetch_orderbook(replace=True)
+        pump(app,lambda:view.depth.bids_table.rowCount()==2)
+        assert view.depth.bids_table.item(0,0).text()!="0.0000000"
+        view.depth._select_price(view.depth.bids_table,0)
+        assert view.ticket.price.text()=="0.0000000005"
+        assert ticket_price(Fraction(1,3)) is None
+        view.ticket.price.clear()
+        view.depth._complete(None,"Provider unavailable")
+        assert view.depth.bids_table.rowCount()==2
+        assert "previous" in view.depth.status_label.text() or "last observed" in view.depth.status_label.text()
+        view.depth._select_price(view.depth.bids_table,0)
+        assert not view.ticket.price.text()
+    finally:
+        window.offline=True
+
+
+def test_activity_tabs_remain_visible_in_compact_window_and_focus(modern):
+    from PySide6.QtWidgets import QScrollArea
+    from src.modules.frames.order_history import OrdersHistory
+    app,window=modern
+    view=open_page(app,window,"DexCharting")
+    window.resize(960,620)
+    window.show()
+    app.processEvents()
+    assert not view.depth.isHidden()  # narrow layout no longer silently hides book
+    bar=view.activity.tabBar()
+    pump(app,lambda: bar.isVisible() and view.rect().contains(
+        bar.rect().translated(bar.mapTo(view,bar.rect().topLeft()))))
+    view.activity.setCurrentIndex(2)
+    page=view.activity.widget(2)
+    frame=page.findChild(OrdersHistory)
+    assert frame is not None and frame.table.rowCount()>=1
+    assert page.findChild(QScrollArea) is not None
+    view.activity_preset.click()
+    pump(app,lambda:view.scroll.isHidden() and view.activity.isVisible())
+    assert view.activity.tabText(view.activity.currentIndex())=="My trade history"
+    pump(app,lambda:frame.table.viewport().height()>=frame.table.rowHeight(0))
+    assert view.rect().contains(bar.rect().translated(bar.mapTo(view,bar.rect().topLeft())))
+    view.flow_preset.click()
+    pump(app,lambda: not view.scroll.isHidden() and not view.depth.isHidden() and view.notebook.isHidden())
+    view.desk_preset.click()
+    assert not view.notebook.isHidden() and not view.depth.isHidden()
+
+
+def test_orderbook_rejects_conflicting_or_excessive_price_evidence():
+    import pytest
+    from src.modules.frames.orderbook_frame import levels
+    for row in (
+        {"price":"0.5","price_r":{"n":1,"d":3},"amount":"1"},
+        {"price":"1e99999999","amount":"1"},
+        {"price":"0.1","price_r":{"n":1,"d":0},"amount":"1"},
+    ):
+        with pytest.raises(ValueError):
+            levels({"bids":[row]},"bids")

@@ -43,3 +43,14 @@ existing account observation. The ticket shows both legs of the selected pair.
 These are observed balances, never spendable amounts; missing trustlines,
 provider failure, stale evidence, and actual zero are distinct. A refreshed
 trustline catalog is discovered without changing the active chart or ticket.
+
+The order book uses Horizon's exact rational price even when the decimal
+representation rounds to zero. A non-terminating rational is visible but is
+not silently rounded into a financial instruction. A failed refresh keeps
+only the selected market's prior observation with a visibly stale status and
+disables price selection; changing pairs immediately clears prior rows.
+Market trade history verifies ordered ledger evidence and retries a lagging
+ledger metadata observation at most once. The lower activity pane has
+independent scrolling, always reachable tabs, and an Activity focus preset.
+On a narrow display, only the optional watchlist may collapse automatically;
+the Order book and Activity presets remain reachable outside the desk scroll.

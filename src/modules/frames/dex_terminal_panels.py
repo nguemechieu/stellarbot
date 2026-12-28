@@ -390,6 +390,7 @@ class RecentTrades(QFrame):
         self.controller, self.bot = controller, controller.bot
         self.scope = (controller.network, controller.account_id)
         self.pair = None
+        self.last_observation=None
         self.reader = reader
         self.query = LatestQuery(self)
         self.query.ready.connect(self.complete)
@@ -415,6 +416,7 @@ class RecentTrades(QFrame):
     def set_market(self, pair):
         if pair != self.pair:
             self.pair = pair
+            self.last_observation=None
             self.query.invalidate()
             fill(self.table, [])
             self.status.setText("Refresh to read this exact market.")
@@ -429,14 +431,14 @@ class RecentTrades(QFrame):
         self.refresh.setEnabled(bool(self.pair) and self.current())
         if not self.pair or not self.current():
             self.query.invalidate()
+            self.last_observation=None
             fill(self.table, [])
             self.status.setText("Offline or no active market.")
             return
         if self.query.busy and not replace:
             return
         base, quote = pair_text(self.pair)
-        fill(self.table, [])
-        self.status.setText("Reading public recent trades…")
+        self.status.setText("Reading public recent trades…" if self.last_observation is None else "Refreshing · previous observed market prints")
         self.query.submit(lambda: self.reader(self.scope[0], base, quote, limit=30))
 
     def complete(self, report, error):
@@ -445,14 +447,24 @@ class RecentTrades(QFrame):
             self.status.setText("No current market observation.")
             return
         expected = pair_key(self.pair)
-        if error or report is None or report.network != self.scope[0] or (*report.base, *report.quote) != expected:
+        if error or report is None:
+            if self.last_observation is None:
+                fill(self.table, [])
+                self.status.setText("Recent trades unavailable · refresh to retry.")
+            else:
+                self.status.setText("Refresh unavailable · previous verified prints, not current.")
+            return
+        if report.network != self.scope[0] or (*report.base, *report.quote) != expected:
+            self.last_observation=None
             fill(self.table, [])
-            self.status.setText("Recent trades unavailable · refresh to retry.")
+            self.status.setText("Recent trades unavailable · market scope mismatch.")
             return
         age = int(datetime.now(timezone.utc).timestamp()) - report.observed_at
         if not 0 <= age <= 120:
+            self.last_observation=None
             fill(self.table, [])
             self.status.setText("Recent trade observation stale.")
             return
+        self.last_observation=report
         fill(self.table, [(utc(p.closed_at),p.observed_price,p.base_amount,p.quote_amount,p.provider_side) for p in report.trades])
         self.status.setText(f"Horizon ledger {report.ledger} · {len(report.trades)} recent prints · provider side, not aggressor.")

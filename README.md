@@ -10,7 +10,7 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 [Getting started](#getting-started) · [Current features](#current-features) · [Market data and research](#market-data-and-research) · [Live trading roadmap](#live-trading-roadmap) · [Security](SECURITY.md) · [CI](https://github.com/nguemechieu/stellarbot/actions)
 
-> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not create wallets. An optional bounded autonomous Classic conversion workflow is available for explicit Testnet testing; Mainnet bot execution requires two separate opt-ins and independent verification. Public login remains read-only; optional local signing retains a matching keypair in process memory for at most 15 minutes and never persists it. Explicit manual trustline, Classic liquidity-pool and Classic DEX limit-offer operations can prepare unsigned XDR for an external wallet or the explicitly authorized local signing session. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
+> **Development release candidate — 1.1.0rc2.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not create wallets. An optional bounded autonomous Classic conversion workflow is available for explicit Testnet testing; Mainnet bot execution requires two separate opt-ins and independent verification. Public login remains read-only; optional local signing retains a matching keypair in process memory for at most 15 minutes and never persists it. Explicit manual trustline, Classic liquidity-pool and Classic DEX limit-offer operations can prepare unsigned XDR for an external wallet or the explicitly authorized local signing session. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
 
 ## Modern desktop workspace
 
@@ -162,7 +162,7 @@ python -m twine check dist/*
 python test/check_wheel.py
 ```
 
-Use `QT_QPA_PLATFORM=offscreen` when running GUI tests without a display. The existing coverage gate measures `stellarbot_app`; separate desktop integration regressions exercise the restored original Login, Dashboard and frames. Whole-workstation coverage has not yet been established. The [release candidate workflow](https://github.com/nguemechieu/stellarbot/actions/workflows/python-publish.yml) builds and verifies downloadable artifacts without publishing to a package registry.
+Use `QT_QPA_PLATFORM=offscreen` when running GUI tests without a display. The existing coverage gate measures `stellarbot_app`; separate desktop integration regressions exercise the restored original Login, Dashboard and frames. Whole-workstation coverage has not yet been established. The [release candidate workflow](https://github.com/nguemechieu/stellarbot/actions/workflows/python-publish.yml) builds and verifies Windows and Linux downloadable candidates with commit-bound SHA-256 manifests, without publishing to a package registry.
 
 ## Documentation
 

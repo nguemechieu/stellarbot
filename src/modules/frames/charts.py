@@ -34,7 +34,9 @@ class Charts(QFrame):
         self.content.installEventFilter(self)
         self.scroll.viewport().installEventFilter(self)
         self._fit_pending=False
-        outer.addWidget(self.scroll,1)
+        # The desk scrolls independently. The lower activity tabs and
+        # workspace presets must not scroll off-screen with the chart.
+        self.scroll.setMinimumHeight(120)
         layout=style_layout(self.content)
         layout.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetMinimumSize)
         self.content.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored,QtWidgets.QSizePolicy.Policy.Ignored)
@@ -71,7 +73,13 @@ class Charts(QFrame):
         title.addWidget(self.session_label)
         layout.addLayout(title)
         self.wallet_balances=WalletBalanceStrip(self,controller,self.bot,self._show_wallet_assets)
-        layout.addWidget(self.wallet_balances)
+        self.wallet_scroll=QtWidgets.QScrollArea(self)
+        self.wallet_scroll.setFrameShape(QFrame.NoFrame)
+        self.wallet_scroll.setWidgetResizable(True)
+        self.wallet_scroll.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.wallet_scroll.setWidget(self.wallet_balances)
+        self.wallet_scroll.setFixedHeight(max(46,self.wallet_balances.minimumSizeHint().height()+12))
+        outer.addWidget(self.wallet_scroll)
         toolbar=QHBoxLayout()
         self.assets_combobox1=QtWidgets.QComboBox()
         self.assets_combobox2=QtWidgets.QComboBox()
@@ -93,11 +101,13 @@ class Charts(QFrame):
         controls=QHBoxLayout()
         self.desk_preset=secondary("Market desk",lambda:self._preset("desk"))
         self.chart_preset=secondary("Chart focus",lambda:self._preset("chart"))
-        self.flow_preset=secondary("Order flow",lambda:self._preset("flow"))
-        for button in (self.desk_preset,self.chart_preset,self.flow_preset):
+        self.flow_preset=secondary("Order book",lambda:self._preset("flow"))
+        self.activity_preset=secondary("Activity / history",lambda:self._preset("activity"))
+        for button in (self.desk_preset,self.chart_preset,self.flow_preset,self.activity_preset):
             controls.addWidget(button)
-        controls.addStretch(1)
-        layout.addLayout(controls)
+        self.book_summary=label("Book: awaiting market","dexMarketSummary")
+        controls.addWidget(self.book_summary,1)
+        outer.addLayout(controls)
         controls=QHBoxLayout()
         self.markets_toggle=secondary("Hide markets",lambda:self._toggle_panel(self.markets,self.markets_toggle,"markets"))
         controls.addWidget(self.markets_toggle)
@@ -118,6 +128,7 @@ class Charts(QFrame):
         self.markets=MarketRail(self,controller,self.open_market)
         self.depth=OrderBookFrame(self,controller,embedded=True)
         self.depth.setMinimumWidth(200)
+        self.depth.observation_changed.connect(self._book_summary_changed)
         self.ticket=OrderTicket(self,controller,self.bot)
         self.depth.price_selected.connect(self.ticket.use_price)
         self.splitter=QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
@@ -144,17 +155,21 @@ class Charts(QFrame):
                 self._activity_pages[index]=cls
         self.activity.currentChanged.connect(self._activity_changed)
         self.dock=QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
-        self.dock.addWidget(self.splitter)
+        layout.addWidget(self.splitter,1)
+        self.dock.addWidget(self.scroll)
         self.dock.addWidget(self.activity)
         self.dock.setCollapsible(0,False)
         self.dock.setCollapsible(1,False)
         self.dock.setStretchFactor(0,3)
         self.dock.setStretchFactor(1,1)
-        self.dock.setSizes([640,240])
+        self.dock.setSizes([680,170])
         self.activity.setMinimumHeight(155)
+        self.activity.setUsesScrollButtons(True)
+        self.activity.setDocumentMode(True)
+        self.activity.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored,QtWidgets.QSizePolicy.Policy.Ignored)
         self.dock_toggle=secondary("Hide activity",lambda:self._toggle_panel(self.activity,self.dock_toggle,"activity"))
         controls.addWidget(self.dock_toggle)
-        layout.addWidget(self.dock,1)
+        outer.addWidget(self.dock,1)
         self.notebook.currentChanged.connect(self._active_market)
         self.status_label=label("Select an issuer-qualified market","workspaceStatus")
         layout.addWidget(self.status_label)
@@ -167,6 +182,7 @@ class Charts(QFrame):
         self.catalog_timer=QtCore.QTimer(self)
         self.catalog_timer.timeout.connect(self._refresh_catalog)
         self.catalog_timer.start(3000)
+        self._first_reveal=True
         self._schedule_fit()
 
     def eventFilter(self,watched,event):
@@ -189,14 +205,18 @@ class Charts(QFrame):
               .expandedTo(self.content.minimumSize()))
         if self.content.size()!=size:
             self.content.resize(size)
+        if getattr(self,"_first_reveal",False) and self.scroll.isVisible() and self.scroll.viewport().height()>100:
+            self._first_reveal=False
+            QtCore.QTimer.singleShot(0,self._reveal_desk)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
         if hasattr(self,"_compact") and event.size().width()<1080 and not self._compact:
             self._compact=True
-            for panel,button,name in ((self.markets,self.markets_toggle,"markets"),(self.depth,self.depth_toggle,"depth")):
-                panel.hide()
-                button.setText("Show "+name)
+            # Only the optional watchlist collapses initially. The order book
+            # is never silently hidden at narrower desktop widths.
+            self.markets.hide()
+            self.markets_toggle.setText("Show markets")
 
     def _toggle_panel(self,panel,button,name):
         show=panel.isHidden()
@@ -204,32 +224,64 @@ class Charts(QFrame):
         button.setText(("Hide " if show else "Show ")+name)
 
     def _show_wallet_assets(self):
-        if self.activity.isHidden():
-            self._toggle_panel(self.activity,self.dock_toggle,"activity")
+        self._preset("activity")
         for index in range(self.activity.count()):
             if self.activity.tabText(index) == "Wallet assets":
                 self.activity.setCurrentIndex(index)
-                self._schedule_fit()
-                QtCore.QTimer.singleShot(0,lambda:self.scroll.ensureWidgetVisible(self.activity))
                 return
 
     def _preset(self, mode):
-        for widget,button,name,visible in (
-                (self.markets,self.markets_toggle,"markets",mode=="desk"),
-                (self.depth,self.depth_toggle,"depth",mode!="chart"),
-                (self.ticket,self.ticket_toggle,"ticket",mode!="chart"),
-                (self.activity,self.dock_toggle,"activity",mode!="chart")):
-            if widget.isHidden() == visible:
-                if widget is self.depth:
-                    self._toggle_depth()
-                else:
-                    self._toggle_panel(widget,button,name)
-        for button, name in ((self.desk_preset,"desk"),(self.chart_preset,"chart"),(self.flow_preset,"flow")):
+        focus_activity=mode=="activity"
+        self.scroll.setVisible(not focus_activity)
+        if focus_activity:
+            self.activity.show()
+            self.dock_toggle.setText("Hide activity")
+        else:
+            self.notebook.setVisible(mode!="flow")
+            for widget,button,name,visible in (
+                    (self.markets,self.markets_toggle,"markets",mode=="desk"),
+                    (self.depth,self.depth_toggle,"depth",mode!="chart"),
+                    (self.ticket,self.ticket_toggle,"ticket",mode!="chart"),
+                    (self.activity,self.dock_toggle,"activity",mode=="desk")):
+                if widget.isHidden() == visible:
+                    if widget is self.depth:
+                        self._toggle_depth()
+                    else:
+                        self._toggle_panel(widget,button,name)
+            self.splitter.setSizes([165,605,250,260] if mode=="desk" else [0,0,520,350] if mode=="flow" else [0,900,0,0])
+            self.dock.setSizes([680,170])
+            self.scroll.horizontalScrollBar().setValue(0)
+            self.scroll.verticalScrollBar().setValue(0)
+            if mode=="flow":
+                QtCore.QTimer.singleShot(0,self._reveal_depth)
+            elif mode in ("desk","chart"):
+                QtCore.QTimer.singleShot(0,self._reveal_desk)
+        for button, name in ((self.desk_preset,"desk"),(self.chart_preset,"chart"),
+                             (self.flow_preset,"flow"),(self.activity_preset,"activity")):
             button.setProperty("dexPreset",mode==name)
             button.style().unpolish(button)
             button.style().polish(button)
-        self.splitter.setSizes([165,605,250,260] if mode=="desk" else [0,700,300,260])
         self._schedule_fit()
+
+    def _reveal_desk(self):
+        if (self.scroll.isVisible() and self.notebook.isVisible()
+                and self.scroll.viewport().height()<600):
+            self.scroll.verticalScrollBar().setValue(self.splitter.mapTo(self.content,QtCore.QPoint(0,0)).y())
+
+    def _reveal_depth(self):
+        if not self.scroll.isHidden() and not self.depth.isHidden() and self.notebook.isHidden():
+            self._fit_content()
+            self.scroll.verticalScrollBar().setValue(self.depth.mapTo(self.content,QtCore.QPoint(0,0)).y())
+
+    def _book_summary_changed(self):
+        state=self.depth.status_label.property("state")
+        if state=="ready":
+            self.book_summary.setText(f"{self.depth.bid_label.text()} / {self.depth.ask_label.text()}")
+        elif state=="loading":
+            self.book_summary.setText("Book: refreshing")
+        else:
+            self.book_summary.setText("Book: unavailable / stale")
+        self.book_summary.setToolTip(self.depth.status_label.text())
 
     def _refresh_catalog(self):
         if not self.isVisible() or self.controller.bot is not self.bot:
@@ -254,8 +306,31 @@ class Charts(QFrame):
             inner.setContentsMargins(0,0,0,0)
             frame=cls(container,self.controller)
             frame.layout_body.setContentsMargins(6,5,6,5)
-            frame.layout_body.setSpacing(5)
-            inner.addWidget(frame)
+            frame.layout_body.setSpacing(3)
+            # The tab is the title. Hide only redundant page heading; preserve
+            # the operational toolbar, status, filters and original table.
+            heading=frame.layout_body.itemAt(0).layout()
+            if heading is not None:
+                descriptions=[]
+                for i in range(heading.count()):
+                    widget=heading.itemAt(i).widget()
+                    if widget is not None:
+                        descriptions.append(widget.text())
+                        widget.hide()
+                frame.setToolTip("\n".join(descriptions))
+            frame.table.setMinimumHeight(110)
+            frame.table.verticalHeader().setDefaultSectionSize(24)
+            frame.table.horizontalHeader().setMinimumSectionSize(70)
+            frame.table.horizontalHeader().setStyleSheet("QHeaderView::section { padding:3px; }")
+            page_scroll=QtWidgets.QScrollArea(container)
+            page_scroll.setWidgetResizable(True)
+            page_scroll.setFrameShape(QFrame.NoFrame)
+            page_scroll.setWidget(frame)
+            inner.addWidget(page_scroll)
+        # A tab change must expose real rows and controls, not just its heading.
+        if not self.scroll.isHidden() and self.dock.height()>200:
+            activity_height=min(200,max(155,self.dock.height()-360))
+            self.dock.setSizes([max(120,self.dock.height()-activity_height),activity_height])
 
     def _analysis(self):
         from src.modules.frames.market_intelligence_dialog import MarketIntelligenceDialog
