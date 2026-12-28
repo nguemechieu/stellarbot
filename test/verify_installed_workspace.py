@@ -43,7 +43,7 @@ window = StellarBot(fetch=snapshot,
 try:
     login = window.current_frame
     assert isinstance(login, Login)
-    assert not login.signing_opt_in.isChecked()
+    assert "Watch-only" in login.login_button.text()
     login.account_id_entry.setText(Keypair.from_raw_ed25519_public_key(bytes([1]) * 32).public_key)
     login.login_button.click()
     deadline = time.monotonic() + 5

@@ -29,22 +29,14 @@ def test_terminal_layout_and_exact_pair_placement(modern, monkeypatch, tmp_path)
     assert "3.0" in view.ticket.estimate.text() or "3 " in view.ticket.estimate.text()
     assert not view.ticket.review.isEnabled()
     calls=[]
-    class Review(QDialog):
-        def __init__(self,parent,controller,kind,**kwargs):
-            super().__init__(parent)
-            self.attempted=False
-            self.status=SimpleNamespace(text=lambda:"No order placed.")
-            calls.append((controller,kind,kwargs))
-        def exec(self):
-            return QDialog.Rejected
-    monkeypatch.setattr("src.modules.frames.wallet_operation_dialog.WalletOperationDialog",Review)
-    # Only handoff to the injected dialog; no network request or signing.
+    monkeypatch.setattr(view.ticket.runner,"start",lambda **kw:(calls.append(kw),True)[1])
+    # Only pass immutable clicked terms to the runner; no network or signing.
     window.offline=False
     monkeypatch.setattr(window,"signing_session",SimpleNamespace(permits=lambda *_:True,permits_manual_order=lambda *_:True))
     try:
         view.ticket.set_side("sell")
         view.ticket.review.click()
-        assert calls==[(window,"sell",dict(first=pair_text(first)[0],second=pair_text(first)[1],quantity="2",limit_price="1.5",auto_place=True))]
+        assert calls==[{"terms":("sell",*pair_text(first),"2","1.5")}]
         assert "Observed balance" in view.ticket.balance.text()
     finally:
         window.offline=True

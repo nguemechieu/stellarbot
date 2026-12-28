@@ -209,19 +209,11 @@ def test_ticket_selects_market_and_current_manual_limit(workspace,monkeypatch):
     assert view.review.text()=="Place market sell" and view.review.isEnabled()
     assert "Min receive" in view.estimate.text()
     calls=[]
-    class Dialog(QDialog):
-        def __init__(self,parent,controller,kind,**kwargs):
-            super().__init__(parent)
-            calls.append((kind,kwargs))
-            self.attempted=False
-            self.status=SimpleNamespace(text=lambda:"No test submission")
-        def exec(self):
-            return QDialog.Rejected
-    monkeypatch.setattr(module,"WalletOperationDialog",Dialog)
+    monkeypatch.setattr(view.runner,"start",lambda **kwargs:(calls.append(kwargs),True)[1])
     view.review.click()
-    assert calls[0][0]=="sell" and isinstance(calls[0][1]["market_order"],type(market_intent(quote(),"10")))
-    assert calls[0][1]["market_order"].price.ratio==(1,3)
-    assert "limit_price" not in calls[0][1]
+    assert isinstance(calls[0]["intent"],type(market_intent(quote(),"10")))
+    assert calls[0]["intent"].price.side=="sell" and calls[0]["intent"].price.ratio==(1,3)
+    assert "terms" not in calls[0]
     view.order_quote=replace(view.order_quote,observed_at=datetime.now(timezone.utc)-timedelta(seconds=40))
     view.refresh_ticket()
     assert not view.review.isEnabled()
