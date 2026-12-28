@@ -43,9 +43,17 @@ class Transactions(RecordPanel):
         self.review_status=label("Enter a destination and amount. No signing authority is currently available.","workspaceStatus")
         form.addRow(self.review_status)
         self.layout_body.insertWidget(1,panel)
+        self.execution_button=secondary("Execution monitor",self.open_execution_monitor)
+        self.layout_body.insertWidget(2,self.execution_button)
         self.history_listbox = self.table  # original history surface now sortable
         self._asset_version=None
         self.load_assets()
+
+    def open_execution_monitor(self):
+        from src.modules.frames.execution_monitor_dialog import ExecutionMonitorDialog
+        dialog=ExecutionMonitorDialog(self,self.controller)
+        dialog.exec()
+        dialog.deleteLater()
 
     def populate_table(self):
         super().populate_table()
@@ -104,3 +112,4 @@ class Transactions(RecordPanel):
 
     def fetch_transaction_history(self):
         self.populate_table()
+
