@@ -10,13 +10,13 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 [Getting started](#getting-started) · [Current features](#current-features) · [Market data and research](#market-data-and-research) · [Live trading roadmap](#live-trading-roadmap) · [Security](SECURITY.md) · [CI](https://github.com/nguemechieu/stellarbot/actions)
 
-> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live bot orders, create wallets, or hold private signing keys. Explicit manual trustline and Classic liquidity-pool operations can prepare unsigned XDR for an external wallet. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
+> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live bot orders, create wallets, or hold private signing keys. Explicit manual trustline, Classic liquidity-pool and Classic DEX limit-offer operations can prepare unsigned XDR for an external wallet. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
 
 ## Modern desktop workspace
 
 The original Login, Home, Dashboard and all 16 frame classes now share a unified navy-and-teal workspace. Navigation is grouped into Account, Markets, Trading and Activity, while the existing SmartBot and chart/strategy workflows remain intact. Duplicate headings, synthetic performance tables and inactive file/menu placeholders were consolidated; no account or financial data is deleted.
 
-Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. Order and payment review controls are not executable quotes or live authorization.
+Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. The DEX terminal combines chart evidence, market depth, compact price metrics and explicit wallet-authorized limit orders. Payment review remains read-only; market data is not an executable quote.
 
 ## Current features
 
@@ -31,8 +31,8 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Strategy backtesting | Available; deterministic MACD/RSI funded-spot simulation |
 | Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
 | Desktop research workspace | Available; input validation, cancellable runs, equity and drawdown charts, fill history and JSON export |
-| Live executable quotes, order placement, signing and settlement | Development roadmap; not yet enabled |
-| Automated live strategies | Development roadmap; not yet enabled |
+| Manual DEX limit offers | Prepare buy/sell, amend and cancel unsigned XDR; external signing, explicit submission and transaction reconciliation. [Guide](docs/DEX_ORDERS.md) |
+| Market execution and automated live strategies | Development roadmap; not yet enabled |
 
 ### Verified evidence
 

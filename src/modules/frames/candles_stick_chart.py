@@ -61,15 +61,15 @@ class DexTradingChart(QFrame):
         self.amount_entry.setPlaceholderText("Base amount")
         self.price_entry=QLineEdit()
         self.price_entry.setPlaceholderText("Limit price (quote)")
-        self.buy_btn=QPushButton("Review buy")
-        self.sell_btn=secondary("Review sell",lambda:self._execute_trade("sell"))
+        self.buy_btn=QPushButton("Limit buy…")
+        self.sell_btn=secondary("Limit sell…",lambda:self._execute_trade("sell"))
         self.buy_btn.clicked.connect(lambda:self._execute_trade("buy"))
         for widget in (self.amount_entry,self.price_entry,self.buy_btn,self.sell_btn):
             ticket.addWidget(widget)
         layout.addLayout(ticket)
         self.status_label=label("Awaiting completed candles","workspaceStatus")
         layout.addWidget(self.status_label)
-        self.review_status=label("Order review only · no signing authority")
+        self.review_status=label("Wallet-authorized limit orders · review exact XDR before signing")
         layout.addWidget(self.review_status)
 
     def _toggle_indicators(self, enabled):
@@ -120,14 +120,22 @@ class DexTradingChart(QFrame):
 
     def _execute_trade(self,side):
         try:
-            amount=Decimal(self.amount_entry.text())
-            price=Decimal(self.price_entry.text())
-            if not all(v.is_finite() and v>0 for v in (amount,price)) or amount.as_tuple().exponent<-7:
-                raise ValueError
+            from stellarbot_app.wallet_operations import amount as parse_amount, _price
+            amount=parse_amount(self.amount_entry.text().strip())
+            price_text=self.price_entry.text().strip()
+            _price(price_text)
         except (InvalidOperation,ValueError):
             self.review_status.setText("Enter a valid positive base amount and limit price.")
             return
-        self.review_status.setText(f"{side.upper()} review: {amount} {self.base_asset.code} at {price} {self.counter_asset.code} · estimated notional {amount*price}. Not an executable quote; no order built or submitted.")
+        if self.controller.bot is not self.bot or self.controller.offline or self.counter_asset is None:
+            self.review_status.setText("An online, current account and exact market are required.")
+            return
+        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
+        from stellarbot_app.wallet_operations import asset_text
+        dialog=WalletOperationDialog(self,self.controller,side,first=asset_text(self.base_asset),second=asset_text(self.counter_asset),quantity=format(amount,"f"),limit_price=price_text)
+        dialog.exec()
+        dialog.deleteLater()
+        self.review_status.setText("Refresh Active Offers / Trade History to review order outcomes.")
 
     def _zoom_chart(self,factor):
         self.canvas.zoom(factor)
