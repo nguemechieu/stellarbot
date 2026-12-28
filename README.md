@@ -35,13 +35,14 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 ### Verified evidence
 
 - A read-only Mainnet XLM/USDC historical import covered 48 of 48 hourly candles from December 26 to December 28, 2026 UTC, with zero missing buckets and verified Horizon network/ledger bounds. See [market data evidence](docs/MARKET_DATA.md).
-- Automated tests exercise the supported application on Windows and Linux across Python 3.11, 3.12 and 3.13, including an 80% minimum coverage gate, clean-wheel installation and GUI smoke tests. See the [current CI results](https://github.com/nguemechieu/stellarbot/actions/workflows/python-app.yml) for the exact revision; passing tests are not on-chain trading evidence.
+- Automated tests exercise the supported application on Windows and Linux across Python 3.11, 3.12 and 3.13, including an 80% minimum coverage gate, clean-wheel installation and GUI smoke tests. The wheel check verifies the pinned Qt components and opens all 16 original workspace frames using an offline fixture. See the current CI for verification of that change. See the [current CI results](https://github.com/nguemechieu/stellarbot/actions/workflows/python-app.yml) for the exact revision; passing tests are not on-chain trading evidence.
 
 ## Getting started
 
 ### Requirements
 
-- Python 3.11–3.13 and Git.
+- Python 3.11–3.13 and Git (the package metadata, CI matrix, and Docker build use this supported range).
+- Qt for Python is installed through the single pinned `PySide6==6.12.1` dependency, which brings matching Essentials, Addons and Shiboken packages. Do not add separate unpinned Qt packages.
 - Windows or Linux (automated CI matrix); macOS is not independently validated.
 - An internet connection for Horizon account observations and data acquisition. Offline research and the smoke test do not require live financial access.
 - No private key, API credential or wallet seed is required for public-account login. The original masked key field permits optional local matching only; it is cleared immediately and never saved or sent to a provider.

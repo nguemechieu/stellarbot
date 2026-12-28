@@ -1,5 +1,7 @@
 """Verify the built distribution outside the source checkout."""
 import os
+import tomllib
+from email.parser import BytesParser
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,8 +10,15 @@ import zipfile
 
 root = Path(__file__).resolve().parents[1]
 wheel, = (root / "dist").glob("*.whl")
+project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+qt_requirement, = [value for value in project["dependencies"] if value.startswith("PySide6==")]
+qt_version = qt_requirement.split("==", 1)[1]
 with zipfile.ZipFile(wheel) as z:
     names = z.namelist()
+    metadata_name, = [name for name in names if name.endswith(".dist-info/METADATA")]
+    metadata = BytesParser().parsebytes(z.read(metadata_name))
+    assert metadata["Requires-Python"] == project["requires-python"] == ">=3.11,<3.14"
+    assert qt_requirement in [requirement.replace(" ", "") for requirement in metadata.get_all("Requires-Dist", [])]
     assert "stellarbot.py" in names
     assert "stellarbot_app/watch_account.py" in names
     assert "src/modules/frames/login.py" in names
@@ -27,6 +36,11 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run([str(python), "-m", "stellarbot", "--version"], check=True, cwd=path)
     subprocess.run([str(python), "-m", "stellarbot", "--smoke-test"], check=True, cwd=path,
                    env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    # Verify the entire original installed workspace, not just its startup window.
+    workspace_check = path / "verify_workspace.py"
+    workspace_check.write_bytes((root / "test" / "verify_installed_workspace.py").read_bytes())
+    subprocess.run([str(python), str(workspace_check), qt_version], check=True, cwd=path,
+                   env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), timeout=90)
     # Exercise the installed offline research command outside the source tree.
     import json
     from stellar_sdk import Keypair
