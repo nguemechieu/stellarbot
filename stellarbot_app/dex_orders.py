@@ -1,12 +1,12 @@
-"""Wallet-authorized Stellar Classic limit offers (no automatic execution)."""
+"""Wallet-authorized Stellar Classic limit offers and exact intent validation."""
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, localcontext
 
 import requests
-from stellar_sdk import Price
+from stellar_sdk import Price, ManageBuyOffer, ManageSellOffer, TransactionEnvelope
 
 from stellarbot_app.wallet_operations import (
-    MAX_AMOUNT, WalletOperationError, _builder, _context, _decimal, _finish,
+    MAX_AMOUNT, PASSPHRASES, WalletOperationError, _builder, _context, _decimal, _finish,
     _get, _integer, _native_available, _price, _row_for, amount, asset,
     asset_text, parse_asset,
 )
@@ -133,6 +133,29 @@ def prepare_limit(network, account, side, base, quote, quantity, limit_price, *,
         f"Potential additional reserve: {reserve} XLM\nMaximum network fee: {Decimal(fee)/10_000_000} XLM\n"
         "May fill immediately, partially, or leave an open offer. Ledger confirmation is not proof of fill. "
         "An outstanding offer does not expire when the transaction expires.")
+
+
+
+def verify_limit_intent(prepared, side, base, quote, quantity, limit_price):
+    """Independently bind a direct placement to the exact clicked ticket."""
+    try:
+        if side not in ("buy","sell"):
+            raise ValueError
+        base_asset,quote_asset=_pair(prepared.account,base,quote)
+        size,price=amount(quantity),_price(limit_price)
+        envelope=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
+        tx=envelope.transaction
+        op,=tx.operations
+        selling,buying=(quote_asset,base_asset) if side=="buy" else (base_asset,quote_asset)
+        expected=ManageBuyOffer if side=="buy" else ManageSellOffer
+        if (type(op) is not expected or op.source is not None or op.offer_id!=0
+                or op.selling!=selling or op.buying!=buying or Decimal(op.amount)!=size
+                or (op.price.n,op.price.d)!=(price.n,price.d)
+                or tx.source.account_id!=prepared.account or not 100<=tx.fee<=100_000
+                or envelope.hash_hex()!=prepared.tx_hash or envelope.signatures):
+            raise ValueError
+    except Exception:
+        raise WalletOperationError("Prepared order does not match the clicked ticket. No order placed.") from None
 
 
 def prepare_amend(network, account, selected, quantity, limit_price, *, getter=None):

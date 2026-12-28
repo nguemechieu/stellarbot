@@ -67,8 +67,8 @@ class DexTradingChart(QFrame):
         self.amount_entry.setPlaceholderText("Base amount")
         self.price_entry=QLineEdit()
         self.price_entry.setPlaceholderText("Limit price (quote)")
-        self.buy_btn=QPushButton("Limit buy…")
-        self.sell_btn=secondary("Limit sell…",lambda:self._execute_trade("sell"))
+        self.buy_btn=QPushButton("Place limit buy")
+        self.sell_btn=secondary("Place limit sell",lambda:self._execute_trade("sell"))
         self.buy_btn.clicked.connect(lambda:self._execute_trade("buy"))
         for widget in (self.amount_entry,self.price_entry,self.buy_btn,self.sell_btn):
             ticket.addWidget(widget)
@@ -79,7 +79,7 @@ class DexTradingChart(QFrame):
             layout.addLayout(ticket)
         self.status_label=label("Awaiting completed candles","workspaceStatus")
         layout.addWidget(self.status_label)
-        self.review_status=label("Wallet-authorized limit orders · review exact XDR before signing")
+        self.review_status=label("Wallet-authorized limit orders · click Place to submit; open offers can fill after logout.")
         if not self.embedded_ticket:
             layout.addWidget(self.review_status)
         else:
@@ -154,10 +154,12 @@ class DexTradingChart(QFrame):
             return
         from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
         from stellarbot_app.wallet_operations import asset_text
-        dialog=WalletOperationDialog(self,self.controller,side,first=asset_text(self.base_asset),second=asset_text(self.counter_asset),quantity=format(amount,"f"),limit_price=price_text)
+        dialog=WalletOperationDialog(self,self.controller,side,first=asset_text(self.base_asset),second=asset_text(self.counter_asset),quantity=format(amount,"f"),limit_price=price_text,auto_place=True)
         dialog.exec()
+        if dialog.attempted:
+            self.amount_entry.clear()
+        self.review_status.setText(dialog.status.text())
         dialog.deleteLater()
-        self.review_status.setText("Refresh Active Offers / Trade History to review order outcomes.")
 
     def _zoom_chart(self,factor):
         self.canvas.zoom(factor)

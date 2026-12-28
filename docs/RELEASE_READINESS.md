@@ -1,4 +1,4 @@
-# Release candidate 1.1.0rc2
+# Release candidate 1.1.0rc3
 
 | Feature | State |
 |---|---|
@@ -7,7 +7,7 @@
 | Network-scoped Stellar public addresses | Validated checksum; Testnet default, Mainnet observation only |
 | Balances and trustline state | Issuer / pool-aware decimal validation; not spendability evidence |
 | Original SmartBot controls | Research default; optional explicitly authorized, bounded direct Classic conversions; local synthetic lifecycle tests pass, actual Testnet settlement still unverified |
-| Manual transfer, trustline, liquidity, limit offer operations | Trustline/liquidity/limit offer preparation and exact clock-bound local or external signing; transfer remains read-only; actual financial settlement acceptance pending |
+| Manual transfer, trustline, liquidity, limit offer operations | Trustline/liquidity/offer management review; direct locally authorized limit Buy/Sell with internal envelope preparation and durable reconciliation; transfer remains read-only; actual financial settlement acceptance pending |
 | Wallet creation / signing / recovery | Optional 15-minute local signing session, external wallet remains supported; wallet creation/recovery and independent security proof pending |
 | Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
 | Desktop paper research workspace | Implemented, actual GUI entrypoint tested offscreen; physical device and real dataset validation pending |
@@ -28,7 +28,7 @@ The final application must be capable of reliable, wallet-authorized live Stella
 
 ## Workspace modernization
 
-The existing Login, Home, Dashboard, sixteen original frames, Preferences, Help and About are modernized in place. Dummy trades/metrics, duplicate ledger placeholders, and duplicate child-chart add/remove controls have been retired. Account and public history views now consume session-scoped Horizon observations; public Mainnet check of the USDC issuer account on Dec 28 02:07 UTC returned 2 balances, 50 transactions, 50 effects, 1 offer, 50 payments, 50 trades, 25 ledgers and 100 market assets; the account had zero liquidity-pool shares. Pool valuation is a proportional reserve estimate, not executable proceeds or P/L. Financial controls are clearly labeled as review; signed transaction execution, wallet creation/recovery, trustline mutation and actual settlement remain separate release blockers.
+The existing Login, Home, Dashboard, sixteen original frames, Preferences, Help and About are modernized in place. Dummy trades/metrics, duplicate ledger placeholders, and duplicate child-chart add/remove controls have been retired. Account and public history views now consume session-scoped Horizon observations; public Mainnet check of the USDC issuer account on Dec 28 02:07 UTC returned 2 balances, 50 transactions, 50 effects, 1 offer, 50 payments, 50 trades, 25 ledgers and 100 market assets; the account had zero liquidity-pool shares. Pool valuation is a proportional reserve estimate, not executable proceeds or P/L. Financial controls distinguish review-only actions from explicit order placement. Actual Testnet execution, wallet creation/recovery and independent settlement acceptance remain release blockers.
 
 An independent read-only Mainnet XLM/USDC probe also verified the exact order-book base and issued counter, 20 observed bid levels and 20 ask levels, and a complete 48-hour one-hour candle window. No wallet signing or financial submission was involved.
 
