@@ -9,9 +9,15 @@
 | Wallet creation / signing / recovery | Blocked pending independent security design and Testnet proof |
 | Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
 | Desktop paper research workspace | Implemented, actual GUI entrypoint tested offscreen; physical device and real dataset validation pending |
+| Horizon historical import | Actual Mainnet network and ledger bounds, 48 hourly XLM/USDC candles with zero missing buckets verified; licensing and independent data integrity review still pending |
 | Other existing indicators and research tools | Preserved legacy source; not shipped until individually validated |
 | Packaging and deployment | Wheel and source distribution; CI Linux and Windows matrix, Docker offscreen smoke. No publish or deploy |
 | Credentials | Potential historical exposure. Rotation and history review required by owner |
 | Third-party news / Telegram | No default keys; legacy outbound actions disabled. Reauthorization and consent needed |
 
 Release acceptance: confirm CI on the exact commit, clean dependency audit, installed-wheel smoke, physical desktop tests, then owner review. A future trading release additionally needs execution lifecycle, funds/reserve/trustline preflight, precise assets, user-authorized signing, durable idempotency, confirmed settlement and controlled Testnet rehearsal. Never lower gates or treat paper signals as orders. Do not publish this candidate without approval.
+
+
+## Live trading acceptance target
+
+The final application must be capable of reliable, wallet-authorized live Stellar trading; research and public observation are foundations, not a substitute. Release in verified stages: exact issuer-qualified asset selection and current funded balances/reserves/trustline eligibility; deterministic price-bounded order review and network/expiry binding; secure independent wallet signing and explicit session/mandate constraints; durable transaction identity and no automatic replay on uncertain submission; reconciliation against finalized Horizon records plus restart/recovery tests; controlled Testnet lifecycle then separately approved Mainnet activation. No secret credentials in logs, Git history, settings, QR codes or analytical messages. A successful simulation or public market-data read does not verify financial execution. No promise of zero bugs or profit is made.
