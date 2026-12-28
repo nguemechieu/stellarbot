@@ -26,6 +26,7 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Stellar Testnet and Mainnet account monitoring | Available through the original workspace or optional monitor |
 | Asset balances and trustline inspection | Available; exact issuer and liquidity-pool identity, not just token symbol |
 | Trustlines and liquidity pools | Discover pools, create/deposit, withdraw, inspect ownership, and remove unused trustlines; external-wallet XDR review, explicit signed submission and ledger reconciliation; [guide](docs/WALLET_OPERATIONS.md) |
+| Liquidity portfolio analytics | Read-only deposit/withdrawal history, reconciled share basis, pool-rate P&L estimates and JSON evidence; [guide](docs/LIQUIDITY_ANALYTICS.md) |
 | Historical market data | Available through the read-only Horizon importer |
 | Strategy backtesting | Available; deterministic MACD/RSI funded-spot simulation |
 | Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
