@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stellarbot"
-version = "1.1.0rc9"
+version = "1.1.0rc10"
 description = "Stellar account monitoring and trading research desktop application"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

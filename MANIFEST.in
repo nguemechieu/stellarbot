@@ -1,5 +1,6 @@
-include LICENSE README.md SECURITY.md
+include LICENSE README.md SECURITY.md Dockerfile
 recursive-include docs *.md *.svg
+recursive-include test *.py
 recursive-include src/modules/frames *.py
 recursive-include src/modules/engine *.py
 prune src/bot
