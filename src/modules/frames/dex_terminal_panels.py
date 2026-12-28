@@ -17,6 +17,7 @@ from stellarbot_app.dex_orders import order_price
 from stellarbot_app.dex_market import read_order_quote, market_intent, OrderQuote, DEFAULT_SLIPPAGE_BPS
 from stellarbot_app.workspace_preferences import WorkspacePreferences
 from src.modules.frames.market_intelligence_dialog import table, fill, utc
+from src.modules.frames.dex_appearance import dex_style
 from src.modules.frames.manual_trade_runner import ManualTradeRunner
 from src.modules.frames.workspace_ui import (
     LatestQuery, asset_identity, label, secondary, status_message,
@@ -257,7 +258,7 @@ class OrderTicket(QFrame):
         self.setMaximumWidth(350)
         layout = panel(self, "Order ticket")
         # Standalone OrderBook and candle tickets must share the integrated desk styling.
-        self.setStyleSheet(ORDER_TICKET_STYLE)
+        self.setStyleSheet(dex_style(controller,ORDER_TICKET_STYLE))
         # Propagate explicit form minimums through the nested splitters.
         layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.market = label("Select market", "workspaceChip")
@@ -684,7 +685,10 @@ class RecentTrades(QFrame):
         row.addWidget(self.status, 1)
         row.addWidget(self.refresh)
         layout.addLayout(row)
-        self.table = table(["Ledger close (UTC)", "Price (quote/base)", "Base amount", "Quote amount", "Provider side"])
+        self.table = table(["UTC", "Price", "Base", "Quote", "Provider side"])
+        self.table.setAccessibleName("Recent exact-market trade prints")
+        self.table.verticalHeader().setDefaultSectionSize(22)
+        self.table.horizontalHeader().setMinimumSectionSize(65)
         layout.addWidget(self.table, 1)
         self.timer = QTimer(self)
         self.timer.timeout.connect(lambda: self.read() if self.isVisible() else None)
@@ -749,4 +753,71 @@ class RecentTrades(QFrame):
             return
         self.last_observation=report
         fill(self.table, [(utc(p.closed_at),p.observed_price,p.base_amount,p.quote_amount,p.provider_side) for p in report.trades])
+        for row in range(self.table.rowCount()):
+            for col in (1,2,3):
+                self.table.item(row,col).setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.status.setText(f"Horizon ledger {report.ledger} · {len(report.trades)} recent prints · provider side, not aggressor.")
+
+
+class BotActivity(QFrame):
+    """Read-only current bot state, with a direct stop and existing monitoring route."""
+    def __init__(self,parent,controller):
+        super().__init__(parent)
+        self.controller,self.bot=controller,controller.bot
+        self.scope=(controller.network,controller.account_id)
+        layout=QVBoxLayout(self)
+        layout.setContentsMargins(8,6,8,6)
+        row=QHBoxLayout()
+        self.state=label("Bot status","workspaceChip")
+        self.state.setAccessibleName("Current bot state")
+        self.mode=label("Research only")
+        row.addWidget(self.state)
+        row.addWidget(self.mode,1)
+        self.stop=secondary("Stop bot",self.stop_bot)
+        row.addWidget(self.stop)
+        self.monitor=secondary("Execution monitor…",self.open_monitor)
+        row.addWidget(self.monitor)
+        layout.addLayout(row)
+        self.message=label("No current bot activity")
+        self.error=label("")
+        layout.addWidget(self.message)
+        layout.addWidget(self.error)
+        layout.addStretch()
+        self.timer=QTimer(self)
+        self.timer.timeout.connect(lambda:self.refresh() if self.isVisible() else None)
+        self.timer.start(1000)
+        self.refresh()
+
+    def current(self):
+        return (self.controller.bot is self.bot and
+                (self.controller.network,self.controller.account_id)==self.scope)
+
+    def refresh(self):
+        current=self.current()
+        if not current:
+            self.state.setText("Session retired")
+            self.mode.setText("Unavailable")
+            self.message.clear()
+            self.error.clear()
+        else:
+            msg=getattr(self.controller,"server_msg",{}).copy()
+            self.state.setText(str(msg.get("status","Unavailable")))
+            self.mode.setText("Authorized bot" if getattr(self.bot,"automation",False) else "Research only")
+            self.message.setText(str(msg.get("message","")))
+            self.error.setText(str(msg.get("error","")))
+        self.stop.setEnabled(current and getattr(self.bot,"running",False)
+                             and callable(getattr(self.controller,"stop_bot",None)))
+        self.monitor.setEnabled(current and hasattr(self.bot,"records"))
+
+    def stop_bot(self):
+        if (self.current() and getattr(self.bot,"running",False)
+                and callable(getattr(self.controller,"stop_bot",None))):
+            self.controller.stop_bot()
+        self.refresh()
+
+    def open_monitor(self):
+        if self.current() and hasattr(self.bot,"records"):
+            from src.modules.frames.execution_monitor_dialog import ExecutionMonitorDialog
+            dialog=ExecutionMonitorDialog(self,self.controller)
+            dialog.exec()
+            dialog.deleteLater()

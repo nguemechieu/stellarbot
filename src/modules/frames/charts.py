@@ -3,7 +3,7 @@ import pandas as pd
 from stellarbot_app.market_labels import pair_key, pair_label, pair_labels, pair_tooltip
 from stellarbot_app.market_watchlist import terminal_pairs, exact_pair, pair_text
 from stellarbot_app.workspace_preferences import WorkspacePreferences
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtWidgets import QFrame,QVBoxLayout,QHBoxLayout
 from src.modules.frames.bar_chart import BarChart
 from src.modules.frames.orderbook_frame import OrderBookFrame
@@ -12,7 +12,8 @@ from src.modules.frames.heikin_ashi import HeikinAshi
 from src.modules.frames.line_chart import LineChart
 from src.modules.frames.renko import Renko
 from src.modules.frames.workspace_ui import style_layout,header,label,secondary,status_message
-from src.modules.frames.dex_terminal_panels import MarketRail, OrderTicket, RecentTrades, WalletBalanceStrip
+from src.modules.frames.dex_appearance import dex_style
+from src.modules.frames.dex_terminal_panels import MarketRail, OrderTicket, RecentTrades, WalletBalanceStrip, BotActivity
 
 
 class Charts(QFrame):
@@ -24,6 +25,8 @@ class Charts(QFrame):
         self._restoring=True
         self._loading_catalog=False
         self._applying_preset=False
+        self._floating={}
+        self._float_sizes=None
         self._preset_mode="desk"
         self.chart_type=self.preferences.get("chart_type","candle")
         self.available_charts={"bar":BarChart,"candle":DexTradingChart,"heikin-ashi":HeikinAshi,"line":LineChart,"renko":Renko}
@@ -48,7 +51,7 @@ class Charts(QFrame):
         self.content.setSizePolicy(QtWidgets.QSizePolicy.Policy.Ignored,QtWidgets.QSizePolicy.Policy.Ignored)
         layout.setContentsMargins(8,8,8,8)
         layout.setSpacing(7)
-        self.setStyleSheet("""
+        self.setStyleSheet(dex_style(controller,"""
             QFrame#dexPanel { background:#111820; border:1px solid #35414F; border-radius:2px; }
             QFrame#dexWalletStrip { background:#141C26; border:1px solid #35414F; border-radius:2px; }
             QLabel#dexTerminalTitle { font-size:18px; font-weight:700; color:#FFB44B; }
@@ -66,7 +69,7 @@ class Charts(QFrame):
             QPushButton#dexBuySide:checked { background:#147961; color:#FFFFFF; border:2px solid #80EBD8; }
             QPushButton#dexSellSide { background:#472D3A; color:#FBE0E4; border:1px solid #956171; }
             QPushButton#dexSellSide:checked { background:#A74458; color:#FFFFFF; border:2px solid #F6A9B6; }
-        """)
+        """))
         title=QHBoxLayout()
         identity=QVBoxLayout()
         identity.setSpacing(1)
@@ -114,6 +117,9 @@ class Charts(QFrame):
             controls.addWidget(button)
         self.book_summary=label("Book: awaiting market","dexMarketSummary")
         controls.addWidget(self.book_summary,1)
+        self.panel_menu=secondary("Panels")
+        self.panel_menu.setAccessibleName("Trading desk panel controls")
+        controls.addWidget(self.panel_menu)
         outer.addLayout(controls)
         controls=QHBoxLayout()
         self.markets_toggle=secondary("Hide markets",lambda:self._toggle_panel(self.markets,self.markets_toggle,"markets"))
@@ -136,10 +142,18 @@ class Charts(QFrame):
         self.depth=OrderBookFrame(self,controller,embedded=True)
         self.depth.setMinimumWidth(200)
         self.depth.observation_changed.connect(self._book_summary_changed)
+        self.recent=RecentTrades(self,controller)
+        self.market_flow=QtWidgets.QTabWidget()
+        self.market_flow.setAccessibleName("Market depth and recent trades")
+        self.market_flow.setMinimumWidth(220)
+        self.market_flow.addTab(self.depth,"Order book")
+        self.market_flow.addTab(self.recent,"Recent trades")
+        self.market_flow.setCurrentIndex(self.preferences.get("market_flow_tab",0))
+        self.market_flow.currentChanged.connect(self._flow_changed)
         self.ticket=OrderTicket(self,controller,self.bot)
         self.depth.price_selected.connect(self.ticket.use_price)
         self.splitter=QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-        for panel in (self.markets,self.notebook,self.depth,self.ticket):
+        for panel in (self.markets,self.notebook,self.market_flow,self.ticket):
             self.splitter.addWidget(panel)
         for index in range(4):
             self.splitter.setCollapsible(index,False)
@@ -149,9 +163,10 @@ class Charts(QFrame):
         controls.addWidget(self.depth_toggle)
         self.ticket_toggle=secondary("Hide ticket",lambda:self._toggle_panel(self.ticket,self.ticket_toggle,"ticket"))
         controls.addWidget(self.ticket_toggle)
-        self.recent=RecentTrades(self,controller)
         self.activity=QtWidgets.QTabWidget()
-        self.activity.addTab(self.recent,"Recent market trades")
+        self.activity.setAccessibleName("Account and bot activity")
+        self.bot_activity=BotActivity(self,controller)
+        self.activity.addTab(self.bot_activity,"Bot activity")
         self._activity_pages={}
         from src.modules.frames.offers import Offers
         from src.modules.frames.order_history import OrdersHistory
@@ -207,10 +222,13 @@ class Charts(QFrame):
             self._select_pair(saved_selection)
         self._active_market()
         self._preset(self.preferences.get("desk_preset","desk"))
+        self.market_flow.setCurrentIndex(self.preferences.get("market_flow_tab",0))
         visibility=self.preferences.get("desk_panels")
         if visibility:
             self._restore_panels(visibility)
         activity=self.preferences.get("activity")
+        if activity=="Recent market trades":
+            self.market_flow.setCurrentIndex(1)
         if activity:
             for i in range(self.activity.count()):
                 if self.activity.tabText(i)==activity:
@@ -225,6 +243,7 @@ class Charts(QFrame):
         self.splitter.splitterMoved.connect(self._save_layout)
         self.dock.splitterMoved.connect(self._save_layout)
         self._compact=bool(visibility)
+        self._create_panel_controls()
         self._restoring=False
         self._catalog_signature=tuple(pair_key(pair) for pair in self.bot._create_trading_pairs())
         self.catalog_timer=QtCore.QTimer(self)
@@ -267,7 +286,7 @@ class Charts(QFrame):
             self.preferences.set("active_chart",{"pair":list(pair_text(tab.pair)),"kind":tab.kind})
 
     def _panel_list(self):
-        return ((self.markets,self.markets_toggle,"markets"),(self.depth,self.depth_toggle,"depth"),
+        return ((self.markets,self.markets_toggle,"markets"),(self.market_flow,self.depth_toggle,"depth"),
                 (self.ticket,self.ticket_toggle,"ticket"),(self.activity,self.dock_toggle,"activity"))
 
     def _restore_panels(self,visibility):
@@ -278,7 +297,7 @@ class Charts(QFrame):
         self.scroll.setVisible(visibility["scroll"])
 
     def _save_layout(self,*_):
-        if not self._can_save() or self._applying_preset:
+        if not self._can_save() or self._applying_preset or self._floating:
             return
         panels={name:not widget.isHidden() for widget,_,name in self._panel_list()}
         panels.update(notebook=not self.notebook.isHidden(),scroll=not self.scroll.isHidden())
@@ -286,6 +305,7 @@ class Charts(QFrame):
         self.preferences.set("desk_preset",self._preset_mode)
         self.preferences.set("splitter",self.splitter.sizes())
         self.preferences.set("dock",self.dock.sizes())
+        self._sync_panel_actions()
 
     def eventFilter(self,watched,event):
         if hasattr(self,"_fit_pending") and ((watched is self.content and event.type()==QtCore.QEvent.Type.LayoutRequest)
@@ -317,14 +337,187 @@ class Charts(QFrame):
             self._compact=True
             # Only the optional watchlist collapses initially. The order book
             # is never silently hidden at narrower desktop widths.
-            self.markets.hide()
-            self.markets_toggle.setText("Show markets")
+            if "markets" not in self._floating:
+                self.markets.hide()
+                self.markets_toggle.setText("Show markets")
+            self._sync_panel_actions()
 
     def _toggle_panel(self,panel,button,name):
         show=panel.isHidden()
+        if panel is self.activity and not show and self.scroll.isHidden():
+            self._preset("desk")
+            return
         panel.setVisible(show)
         button.setText(("Hide " if show else "Show ")+name)
+        if show and panel is self.activity:
+            self.activity.setFocus()
         self._save_layout()
+        self._schedule_fit()
+
+    def _create_panel_controls(self):
+        menu=QtWidgets.QMenu(self.panel_menu)
+        self.panel_menu.setMenu(menu)
+        self._panel_actions={}
+        for widget,button,name in self._panel_list():
+            title={"markets":"Markets","depth":"Market flow","ticket":"Order ticket","activity":"Account activity"}[name]
+            action=menu.addAction(title)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _checked,b=button:b.click())
+            self._panel_actions[name]=action
+        menu.addSeparator()
+        self._float_actions={}
+        for name,title in (("markets","Watchlist"),("depth","Market flow")):
+            action=menu.addAction("Float "+title)
+            action.triggered.connect(lambda _checked,n=name:self._toggle_floating(n))
+            self._float_actions[name]=(action,title)
+        menu.addAction("Reset panel layout",lambda:self._preset("desk"))
+        self._sync_panel_actions()
+        self.shortcuts=[]
+        for sequence,callback in (
+                ("Alt+1",lambda:self._preset("desk")),
+                ("Alt+2",lambda:self._preset("chart")),
+                ("Alt+3",lambda:self._preset("flow")),
+                ("Alt+4",lambda:self._preset("activity")),
+                ("Ctrl+F",self._focus_markets),
+                ("Alt+B",lambda:self._focus_flow(0)),
+                ("Alt+T",lambda:self._focus_flow(1))):
+            shortcut=QtGui.QShortcut(QtGui.QKeySequence(sequence),self)
+            shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(callback)
+            self.shortcuts.append(shortcut)
+        self.panel_menu.setToolTip("Alt+1–4: layouts · Ctrl+F: markets · Alt+B: order book · Alt+T: recent trades")
+
+    def _sync_panel_actions(self):
+        for widget,_,name in self._panel_list():
+            action=getattr(self,"_panel_actions",{}).get(name)
+            if action is not None:
+                action.setChecked(name in self._floating or not widget.isHidden())
+                action.setEnabled(name not in self._floating)
+        for name,(action,title) in getattr(self,"_float_actions",{}).items():
+            action.setText(("Dock " if name in self._floating else "Float ")+title)
+
+    def _floating_geometry(self,name):
+        saved=self.preferences.get("float_"+name+"_geometry")
+        fallback=QtCore.QRect(self.mapToGlobal(QtCore.QPoint(40,40)),QtCore.QSize(440,600))
+        wanted=QtCore.QRect(*saved) if saved else fallback
+        screens=QtGui.QGuiApplication.screens()
+        if not screens:
+            return fallback
+        # Prefer the saved monitor if still connected, otherwise use the current
+        # app monitor and clamp every edge into available desktop coordinates.
+        screen=next((s for s in screens if s.availableGeometry().contains(wanted.center())),None)
+        screen=screen or self.screen() or screens[0]
+        area=screen.availableGeometry()
+        width=min(max(280,wanted.width()),area.width())
+        height=min(max(260,wanted.height()),area.height())
+        x=max(area.left(),min(wanted.x(),area.right()-width+1))
+        y=max(area.top(),min(wanted.y(),area.bottom()-height+1))
+        return QtCore.QRect(x,y,width,height)
+
+    def _toggle_floating(self,name):
+        if name in self._floating:
+            self._dock_panel(name)
+            return
+        if name not in ("markets","depth") or not self._can_save():
+            return
+        if self.scroll.isHidden():
+            self._preset("desk")
+        widget,button=(self.markets,self.markets_toggle) if name=="markets" else (self.market_flow,self.depth_toggle)
+        if widget.isHidden():
+            button.click()
+        index=self.splitter.indexOf(widget)
+        if index<0:
+            return
+        if not self._floating:
+            self._float_sizes=self.splitter.sizes()
+        placeholder=QtWidgets.QWidget(self)
+        self.splitter.replaceWidget(index,placeholder)
+        placeholder.hide()
+        dialog=QtWidgets.QDialog(self,QtCore.Qt.WindowType.Window)
+        dialog.setWindowTitle("StellarBot · "+("Watchlist" if name=="markets" else "Market flow"))
+        dialog.setAccessibleName(dialog.windowTitle())
+        dialog.setStyleSheet(self.styleSheet())
+        layout=QVBoxLayout(dialog)
+        layout.setContentsMargins(4,4,4,4)
+        max_width=widget.maximumWidth()
+        widget.setMaximumWidth(16777215)
+        layout.addWidget(widget,1)
+        layout.addWidget(secondary("Dock panel",lambda:self._dock_panel(name)))
+        self._floating[name]=(dialog,widget,button,placeholder,max_width)
+        button.setEnabled(False)
+        dialog.finished.connect(lambda _result:self._dock_panel(name))
+        dialog.setGeometry(self._floating_geometry(name))
+        widget.show()
+        dialog.show()
+        self._sync_panel_actions()
+        self._schedule_fit()
+
+    def _dock_panel(self,name):
+        entry=self._floating.pop(name,None)
+        if entry is None:
+            return
+        dialog,widget,button,placeholder,max_width=entry
+        geometry=dialog.geometry()
+        if self._can_save():
+            self.preferences.set("float_"+name+"_geometry",list(geometry.getRect()))
+        index=self.splitter.indexOf(placeholder)
+        dialog.layout().removeWidget(widget)
+        widget.setMaximumWidth(max_width)
+        if index>=0:
+            self.splitter.replaceWidget(index,widget)
+            widget.show()
+        else:
+            # The parent desk has been retired; do not leave a live child window.
+            widget.setParent(self)
+            widget.hide()
+        placeholder.deleteLater()
+        button.setEnabled(True)
+        dialog.hide()
+        dialog.deleteLater()
+        if not self._floating and self._float_sizes:
+            self.splitter.setSizes(self._float_sizes)
+            self._float_sizes=None
+        self._sync_panel_actions()
+        self._save_layout()
+        self._schedule_fit()
+
+    def _dock_all(self):
+        for name in tuple(self._floating):
+            self._dock_panel(name)
+
+    def hideEvent(self,event):
+        # A switched/retired session must not keep a detached observation alive.
+        self._dock_all()
+        super().hideEvent(event)
+
+    def _focus_markets(self):
+        if self.scroll.isHidden():
+            self._preset("desk")
+        if self.markets.isHidden():
+            self.markets_toggle.click()
+        if "markets" in self._floating:
+            dialog=self._floating["markets"][0]
+            dialog.raise_()
+            dialog.activateWindow()
+        self.markets.search.setFocus()
+        self.scroll.ensureWidgetVisible(self.markets.search)
+
+    def _focus_flow(self,index):
+        if self.scroll.isHidden():
+            self._preset("flow")
+        if self.market_flow.isHidden():
+            self._toggle_depth()
+        self.market_flow.setCurrentIndex(index)
+        if "depth" in self._floating:
+            dialog=self._floating["depth"][0]
+            dialog.raise_()
+            dialog.activateWindow()
+        self.market_flow.setFocus()
+        self.scroll.ensureWidgetVisible(self.market_flow)
+
+    def _flow_changed(self,index):
+        if self._can_save():
+            self.preferences.set("market_flow_tab",index)
 
     def _show_wallet_assets(self):
         self._preset("activity")
@@ -334,6 +527,7 @@ class Charts(QFrame):
                 return
 
     def _preset(self, mode):
+        self._dock_all()
         self._preset_mode=mode
         self._applying_preset=True
         focus_activity=mode=="activity"
@@ -343,13 +537,15 @@ class Charts(QFrame):
             self.dock_toggle.setText("Hide activity")
         else:
             self.notebook.setVisible(mode!="flow")
+            if mode=="flow":
+                self.market_flow.setCurrentIndex(0)
             for widget,button,name,visible in (
                     (self.markets,self.markets_toggle,"markets",mode=="desk"),
-                    (self.depth,self.depth_toggle,"depth",mode!="chart"),
+                    (self.market_flow,self.depth_toggle,"depth",mode!="chart"),
                     (self.ticket,self.ticket_toggle,"ticket",mode!="chart"),
                     (self.activity,self.dock_toggle,"activity",mode=="desk")):
                 if widget.isHidden() == visible:
-                    if widget is self.depth:
+                    if widget is self.market_flow:
                         self._toggle_depth()
                     else:
                         self._toggle_panel(widget,button,name)
@@ -376,9 +572,9 @@ class Charts(QFrame):
             self.scroll.verticalScrollBar().setValue(self.splitter.mapTo(self.content,QtCore.QPoint(0,0)).y())
 
     def _reveal_depth(self):
-        if not self.scroll.isHidden() and not self.depth.isHidden() and self.notebook.isHidden():
+        if not self.scroll.isHidden() and not self.market_flow.isHidden() and self.notebook.isHidden():
             self._fit_content()
-            self.scroll.verticalScrollBar().setValue(self.depth.mapTo(self.content,QtCore.QPoint(0,0)).y())
+            self.scroll.verticalScrollBar().setValue(self.market_flow.mapTo(self.content,QtCore.QPoint(0,0)).y())
 
     def _book_summary_changed(self):
         state=self.depth.status_label.property("state")
@@ -405,7 +601,7 @@ class Charts(QFrame):
 
     def _activity_changed(self,index):
         if index==0:
-            self.recent.read()
+            self.bot_activity.refresh()
         elif index in self._activity_pages:
             cls=self._activity_pages.pop(index)
             container=self.activity.widget(index)
@@ -435,9 +631,6 @@ class Charts(QFrame):
             page_scroll.setWidget(frame)
             inner.addWidget(page_scroll)
         # A tab change must expose real rows and controls, not just its heading.
-        if not self.scroll.isHidden() and self.dock.height()>200:
-            activity_height=min(200,max(155,self.dock.height()-360))
-            self.dock.setSizes([max(120,self.dock.height()-activity_height),activity_height])
         if self._can_save():
             self.preferences.set("activity",self.activity.tabText(index))
 
@@ -477,12 +670,13 @@ class Charts(QFrame):
         self._add_chart(pair,"candle")
 
     def _toggle_depth(self):
-        hidden=self.depth.isHidden()
-        self.depth.setVisible(hidden)
+        hidden=self.market_flow.isHidden()
+        self.market_flow.setVisible(hidden)
         self.depth_toggle.setText("Hide depth" if hidden else "Show depth")
-        if hidden:
+        if hidden and self.market_flow.currentIndex()==0:
             self.depth._fetch_orderbook()
         self._save_layout()
+        self._schedule_fit()
 
     def _active_market(self,*_):
         tab=self.notebook.currentWidget()

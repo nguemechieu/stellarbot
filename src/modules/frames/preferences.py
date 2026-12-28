@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QWidget,QMessageBox
+from PySide6.QtWidgets import QWidget,QMessageBox,QComboBox
 from stellarbot_app.workspace_preferences import WorkspacePreferences
 from src.modules.engine.credential_vault import CredentialVault,VaultError
 from src.modules.frames.workspace_ui import style_layout,header,label,secondary
@@ -12,6 +12,14 @@ class Preferences(QWidget):
         header(layout,"Preferences","Current session and supported configuration. Credentials never belong in preferences.")
         layout.addWidget(label(f"Network · {controller.network or 'Not connected'}","sectionTitle"))
         layout.addWidget(label(controller.account_id or "No account selected"))
+        layout.addWidget(label("Appearance","sectionTitle"))
+        self.appearance=QComboBox()
+        self.appearance.setAccessibleName("Desktop appearance")
+        self.appearance.addItem("Dark","dark")
+        self.appearance.addItem("Light","light")
+        self.appearance.setCurrentIndex(self.appearance.findData(WorkspacePreferences().get("appearance","dark")))
+        self.appearance.currentIndexChanged.connect(self.change_appearance)
+        layout.addWidget(self.appearance)
         layout.addWidget(secondary("Open paper research settings",controller.open_research))
         self.status=label("Workspace preferences are saved locally by network and wallet.")
         layout.addWidget(self.status)
@@ -20,6 +28,9 @@ class Preferences(QWidget):
         layout.addWidget(secondary("Return to workspace",self.go_back))
         layout.addWidget(secondary("Log out / change account",controller.logout))
         layout.addStretch()
+
+    def change_appearance(self):
+        self.controller.apply_appearance(self.appearance.currentData())
 
     def reset_preferences(self):
         if QMessageBox.question(self,"Reset preferences","Reset this wallet's saved workspace selections? The ledger, watchlist, saved credential and other wallets are unchanged.",

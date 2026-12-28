@@ -10,6 +10,7 @@ from stellarbot_app.workspace_preferences import WorkspacePreferences
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QDialog,QPlainTextEdit,QScrollArea
+from src.modules.frames.dex_appearance import dex_style, dex_color
 from src.modules.frames.workspace_ui import style_layout, header, label, secondary, status_message, LatestQuery
 
 
@@ -101,7 +102,7 @@ class OrderBookFrame(QFrame):
             table.setAccessibleName(f"{name} order book levels")
             table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
             table.setAlternatingRowColors(True)
-            table.setStyleSheet("QTableWidget { background:#101D2D; alternate-background-color:#142337; color:#DCE8F5; }")
+            table.setStyleSheet(dex_style(controller,"QTableWidget { background:#101D2D; alternate-background-color:#142337; color:#DCE8F5; }"))
             table.verticalHeader().setDefaultSectionSize(20 if embedded else 29)
             if embedded:
                 table.horizontalHeader().setStyleSheet("QHeaderView::section { padding:3px; }")
@@ -308,9 +309,10 @@ class OrderBookFrame(QFrame):
             for j,value in enumerate((price_text(price),amount,acc)):
                 item=QTableWidgetItem(str(value))
                 item.setToolTip(str(value))
-                item.setForeground(QColor("#69E8D1" if is_bid else "#F3A0A0"))
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                item.setForeground(QColor(dex_color(self.controller,"#69E8D1" if is_bid else "#F3A0A0")))
                 if j==2 and total>0:
-                    shade=QColor("#235A56" if is_bid else "#673747")
+                    shade=QColor(dex_color(self.controller,"#235A56" if is_bid else "#673747"))
                     shade.setAlpha(35+int(135*acc/total))
                     item.setBackground(shade)
                     item.setToolTip("Cumulative provider amount on this side of the visible book")

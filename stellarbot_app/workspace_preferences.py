@@ -12,7 +12,7 @@ WORKSPACES=("Dashboard","Account Assets","Market Assets","OrderBook","DexChartin
             "Forex News","Strategies","Liquidity Pool","Payments","Ledger")
 CHARTS=("candle","line","bar","renko","heikin-ashi")
 INTERVALS=(300,900,3600,14400,86400)
-ACTIVITY=("Recent market trades","My open offers","My trade history","Wallet assets")
+ACTIVITY=("Bot activity","Recent market trades","My open offers","My trade history","Wallet assets")
 PANELS=("markets","depth","ticket","activity","notebook","scroll")
 
 
@@ -26,6 +26,12 @@ def _boolean(v):
 
 def _numbers(v,count,low,high):
     return (isinstance(v,list) and len(v)==count and all(type(i) is int and low<=i<=high for i in v))
+
+
+def _float_geometry(v):
+    return (isinstance(v,list) and len(v)==4 and all(type(i) is int for i in v)
+            and all(-32768<=i<=32768 for i in v[:2])
+            and all(200<=i<=8192 for i in v[2:]))
 
 
 def _pair(v):
@@ -73,6 +79,8 @@ def _config(v):
 
 
 GLOBAL={
+    "appearance":_enum(("dark","light")),
+    "window_position":lambda v:_numbers(v,2,-32768,32768),
     "window_size":lambda v:_numbers(v,2,580,8192),
     "maximized":_boolean,
 }
@@ -90,6 +98,9 @@ SCOPED={
     "splitter":lambda v:_numbers(v,4,0,8192) and any(v),
     "dock":lambda v:_numbers(v,2,0,8192) and any(v),
     "activity":_enum(ACTIVITY),
+    "market_flow_tab":_enum((0,1)),
+    "float_markets_geometry":lambda v:_float_geometry(v),
+    "float_depth_geometry":lambda v:_float_geometry(v),
     "watchlist_mode":_enum((0,1)),
     "order_side":_enum(("buy","sell")),
     "order_type":_enum(("market","limit")),
