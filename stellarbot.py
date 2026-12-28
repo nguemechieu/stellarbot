@@ -26,6 +26,7 @@ def main(argv=None):
     window = WatchAccountWindow()
     window.show()
     if args.smoke_test:
+        window.open_research()
         QTimer.singleShot(100, window.close)
         QTimer.singleShot(120, app.quit)
     return app.exec()

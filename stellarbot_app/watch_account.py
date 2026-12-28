@@ -64,6 +64,11 @@ class WatchAccountWindow(QMainWindow):
         heading.addWidget(note)
         header.addLayout(heading, 1)
         layout.addLayout(header)
+        self._research_workspace = None
+        self.research_button = QPushButton("Open Paper Research")
+        self.research_button.setAccessibleName("Open offline paper research")
+        self.research_button.clicked.connect(self.open_research)
+        layout.addWidget(self.research_button)
 
         scope, scope_layout = self._card("Account scope", "Select a network and enter a public address.")
         form = QFormLayout()
@@ -133,6 +138,16 @@ class WatchAccountWindow(QMainWindow):
         QWidget.setTabOrder(self.network, self.account)
         QWidget.setTabOrder(self.account, self.refresh)
         QWidget.setTabOrder(self.refresh, self.table)
+
+    @Slot()
+    def open_research(self):
+        from stellarbot_app.research_workspace import ResearchWorkspace
+
+        if self._research_workspace is None:
+            self._research_workspace = ResearchWorkspace(self)
+        self._research_workspace.show()
+        self._research_workspace.raise_()
+        self._research_workspace.activateWindow()
 
     @staticmethod
     def _card(title, subtitle):
@@ -205,6 +220,9 @@ class WatchAccountWindow(QMainWindow):
                             f"observed {snapshot.observed_at.isoformat()}")
 
     def closeEvent(self, event):
+        if self._research_workspace is not None and not self._research_workspace.close():
+            event.ignore()
+            return
         self._generation += 1
         self._pool.clear()
         # The bounded request may still finish; wait before destroying the receiver.

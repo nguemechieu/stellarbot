@@ -23,6 +23,10 @@ Replace the illustrative issuer placeholder with the actual asset issuer. Use `n
 
 The source string is a declaration, not proof of licensing or provenance. Retain the original provider receipt and permission outside the app; reports label input `user_supplied_unverified`. Historical age is determined by the report's first/last timestamp and cutoff; old history is allowed for research, not live quotes.
 
+## Desktop research workspace
+
+Open **Paper Research** from the account monitor. Browse to the local JSON dataset, choose the UTC evaluation cutoff, then enter the same fee, slippage, funded cash and risk settings described below. Select **Run paper research**. The operation runs in a bounded background worker; **Cancel** discards partial evidence. Changing inputs clears previous metrics and disables export until a fresh validated report exists. Results show marked equity, return, drawdown, fees, remaining base position, exact issuer/network and dataset/configuration hashes, and at most 500 recent hypothetical fills. The plotted preview preserves extrema by time bucket; the full equity curve and all simulated fills are included in **Export JSON report**. Export requires an explicit filename in a writable local directory (existing files are not overwritten).
+
 ## Running and preserving a report
 
 ```bash
