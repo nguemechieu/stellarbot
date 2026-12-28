@@ -1,7 +1,0 @@
-
-services:
-  stellarbot:
-    build:
-      context: .
-      dockerfile: ./Dockerfile
-

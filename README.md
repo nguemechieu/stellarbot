@@ -1,138 +1,35 @@
-
 # StellarBot
-![StellarBot](./stellarbot.ico)
 
-## Your Open Gateway to Financial Freedom
+StellarBot is a Python desktop project for Stellar account monitoring and trading research. This **1.1.0rc1 development candidate** is intentionally read-only while the old execution paths are audited. No live trading, payment, trustline change, paper fill, wallet generation, or automated signing is represented as available in the candidate.
 
-[![Upload Python Package](https://github.com/nguemechieu/stellarbot/actions/workflows/python-publish.yml/badge.svg)](https://github.com/nguemechieu/stellarbot/actions/workflows/python-publish.yml)
-[![Docker Image CI](https://github.com/nguemechieu/stellarbot/actions/workflows/docker-image.yml/badge.svg)](https://github.com/nguemechieu/stellarbot/actions/workflows/docker-image.yml)
-[![Continuous Integration Workflow](https://github.com/nguemechieu/stellarbot/actions/workflows/continuous-integration-workflow.yml/badge.svg)](https://github.com/nguemechieu/stellarbot/actions/workflows/continuous-integration-workflow.yml)
+## Run the reviewed account monitor
 
----
+Use Python 3.11–3.13 (CI validates the listed matrix; see Actions for actual results).
 
-## About StellarBot
-
-**StellarBot** is a professional, fast, and reliable trading bot designed specifically for investing in the Stellar Network's decentralized exchange (DEX). With StellarBot, you can securely trade assets on the Stellar ledger and leverage real-time market opportunities.
-
-Key features:
-- **Telegram Notification System**: Stay updated with real-time trade and market alerts through a robust Telegram integration.
-- **Fast and Reliable**: Optimized for performance and dependability, ensuring seamless execution of trades at any time.
-- **Decentralized Exchange Support**: Fully compliant with the Stellar ecosystem for trading on the Stellar DEX.
-
-For more information about the Stellar Network, visit [Stellar Expert](https://stellar.expert/explorer/public/network-activity).
-
----
-
-## Installation Guide
-
-### Prerequisites
-
-Ensure the following are installed before setting up StellarBot:
-- **Python 3.9+**: [Download Python](https://www.python.org/downloads/)
-- **Git**: [Install Git](https://git-scm.com/downloads)
-- **Docker** *(optional)*: [Get Docker](https://www.docker.com/get-started) for containerized deployment
-
----
-
-### Step-by-Step Installation
-
-#### Local Installation
-
-1. **Clone the Repository**:
-   ```bash
-   git clone https://github.com/nguemechieu/stellarbot.git
-   cd stellarbot
-   ```
-
-2. **Set Up a Virtual Environment**:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows: `venv\Scripts\activate`
-   ```
-
-3. **Install Dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Configure StellarBot**:
-   ```bash
-   cp config.sample.json config.json
-   # Customize `config.json` with your account settings and preferences
-   ```
-
-5. **Run StellarBot**:
-   ```bash
-   python stellarbot.py
-   ```
-
-#### Docker Installation *(Optional)*
-
-1. **Build the Docker Image**:
-   ```bash
-   docker build -t stellarbot .
-   ```
-
-2. **Run the Docker Container**:
-   ```bash
-   docker run -d --name stellarbot stellarbot
-   ```
-
-Alternatively, pull the pre-built image:
 ```bash
-docker pull nguemechieu/stellarbot:latest
-docker run -d --name stellarbot nguemechieu/stellarbot:latest
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS / Linux: source .venv/bin/activate
+python -m pip install .
+stellarbot
 ```
 
----
+Choose **Testnet** (default) or **Mainnet** (public read-only), enter a valid public Stellar address (G...), then check balances. The monitor shows the issuer or liquidity-pool identity, observed balance, trustline authorization when present, timestamp and last account modification ledger. Observed balances are not proof of spendable funds. No wallet secret is needed. Changing account/network discards previous evidence.
 
-### Commands
+```bash
+stellarbot --version
+stellarbot --smoke-test
+python -m pip install '.[test]'
+python -m pytest
+python -m build
+```
 
-- **Start the bot**:
-  ```bash
-  python stellarbot.py start
-  ```
+The smoke test opens and closes the GUI without internet or financial operations. Linux requires the Qt system libraries; CI uses an offscreen backend. The previous `src/` modules remain in the repository for incremental remediation, but are not shipped as supported entrypoints or advertised features. Legacy signing, plaintext export and untrusted pickle loading paths are disabled. Do not run an old executable, import a bundled database, or reuse exposed secrets. See [SECURITY.md](SECURITY.md).
 
-- **Stop the bot**:
-  ```bash
-  python stellarbot.py stop
-  ```
+## Release gate
 
-- **Check the bot's status**:
-  ```bash
-  python stellarbot.py status
-  ```
+CI must pass regression tests, dependency audit, packaging checks, and clean-wheel GUI startup. A future trading release additionally requires issuer-qualified instrument selection, completed candles, funded-spot constraints, explicit time-scoped signing, reconciliation and failure recovery, real isolated Testnet evidence and an independent security review. No public release or upload is performed automatically by this draft.
 
----
+The authoritative repository [LICENSE](LICENSE) is Apache-2.0. The earlier README and metadata disagreed; this candidate follows the checked-in license file.
 
-## Troubleshooting
-
-Encounter issues? Visit the [issue tracker](https://github.com/nguemechieu/stellarbot/issues) for support and solutions.
-
----
-
-## Resources and Links
-
-- [StellarBot Repository](https://github.com/nguemechieu/stellarbot)
-- [Documentation](https://github.com/nguemechieu/stellarbot/wiki)
-- [Issue Tracker](https://github.com/nguemechieu/stellarbot/issues)
-- [Stellar Network Activity](https://stellar.expert/explorer/public/network-activity)
-
----
-
-## License
-
-StellarBot is released under the [GPLv3 License](https://www.gnu.org/licenses/gpl-3.0.en.html).
-
----
-
-## Contributing
-
-We welcome contributions! Please review the [Contributing Guidelines](CONTRIBUTING.md) before submitting a pull request.
-
----
-
-## Contact
-
-For further inquiries, reach out via email: **nguemechieu@live.com**.
-
+[Source and issues](https://github.com/nguemechieu/stellarbot)

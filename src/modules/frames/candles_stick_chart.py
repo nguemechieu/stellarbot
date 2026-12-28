@@ -177,48 +177,7 @@ class DexTradingChart(QFrame):
     # 🛒 Execute Buy/Sell
     # ------------------------------------------------------------------
     def _execute_trade(self, side):
-        try:
-            amount = self.amount_entry.text().strip()
-            price = self.price_entry.text().strip()
-            if not amount or not price:
-                QMessageBox.warning(self, "Input Error", "Enter amount and price.")
-                return
-
-            amount = str(amount)
-            price = str(price)
-
-            account = self.server.load_account(self.bot.keypair.public_key)
-            tx_builder = (
-                TransactionBuilder(
-                    source_account=account,
-                    network_passphrase=Network.PUBLIC_NETWORK_PASSPHRASE,
-                    base_fee=100
-                )
-            )
-
-            if side == "buy":
-                tx_builder.append_manage_buy_offer_op(
-                    selling=self.counter_asset,  # buy XLM using USDC
-                    buying=self.base_asset,
-                    amount=amount,
-                    price=price,
-                )
-            else:
-                tx_builder.append_manage_sell_offer_op(
-                    selling=self.base_asset,  # sell XLM for USDC
-                    buying=self.counter_asset,
-                    amount=amount,
-                    price=price,
-                )
-
-            tx = tx_builder.set_timeout(30).build()
-            tx.sign(self.bot.keypair)
-            resp = self.server.submit_transaction(tx)
-
-            QMessageBox.information(self, "Success", f"✅ Trade submitted.\nHash: {resp.get('hash')}")
-            self._refresh_data()
-        except Exception as e:
-            QMessageBox.critical(self, "Trade Error", str(e))
+        raise RuntimeError("Trading is disabled in this release candidate.")
 
     # ------------------------------------------------------------------
     # 🔍 Zoom + Save

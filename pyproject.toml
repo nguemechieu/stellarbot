@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77,<90", "wheel>=0.45,<1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stellarbot"
+version = "1.1.0rc1"
+description = "Stellar account monitoring and trading research desktop application"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = "Apache-2.0"
+authors = [{name = "Noel M Nguemechieu"}]
+dependencies = [
+    "PySide6-Essentials==6.12.1",
+    "requests==2.34.2",
+    "stellar-sdk==17.1.0",
+]
+[project.optional-dependencies]
+test = ["pytest>=8,<10", "pytest-cov>=6,<8", "build>=1.2,<2", "twine>=6,<7", "pip-audit>=2.9,<3"]
+[project.scripts]
+stellarbot = "stellarbot:main"
+[project.urls]
+Repository = "https://github.com/nguemechieu/stellarbot"
+Issues = "https://github.com/nguemechieu/stellarbot/issues"
+
+[tool.setuptools]
+py-modules = ["stellarbot"]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = ["stellarbot_app", "stellarbot_app.*"]
+namespaces = true
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+addopts = "-ra"

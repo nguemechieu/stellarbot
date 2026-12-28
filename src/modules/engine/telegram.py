@@ -38,14 +38,7 @@ def create_keyboard(buttons: list) -> list:
 
 
 def save_screenshot(file_path):
-    """
-    Save the screenshot to a JPEG file.
-
-    Args:
-    file_path (str): The path where the screenshot will be saved.
-    """
-    screen = pyautogui.screenshot()
-    screen.save(file_path)
+    raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
 
 class TelegramBot:
@@ -147,24 +140,7 @@ class TelegramBot:
         return [update["message"]["text"] for update in self.updates if "text" in update["message"]]
 
     def process_http_request(self, method: str, params: dict) -> dict:
-        """
-        Process HTTP requests to the Telegram API.
-
-        Args:
-        method (str): The HTTP method to be used.
-        Params (dict): The parameters to be included in the request.
-
-        Returns:
-        dict: A dictionary containing the response data from the Telegram API.
-        """
-        url = f"https://api.telegram.org/bot{self.token}/{method}"
-        response = self.session.post(url, json=params)
-
-        if response.status_code != 200:
-            self.logger.error(f"Error processing HTTP request: {response.status_code} - {response.text}")
-            return {}
-
-        return response.json()
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def send_action(self, chat_id: int, action: Actions):
         """
@@ -227,105 +203,16 @@ class TelegramBot:
         self.process_http_request("sendMessage", params)
 
     def send_photo(self, chat_id: int, photo_path: str):
-        """
-        Send a photo to a Telegram chat.
-
-        Args:
-        chat_id (int): The ID of the chat where the photo will be sent.
-        Photo_path (str): The path to the photo file.
-        """
-        self.send_action(chat_id, Actions.UPLOAD_PHOTO)
-        params = {
-            "chat_id": chat_id,
-            "photo": open(photo_path, "rb")
-        }
-
-        self.process_http_request("sendPhoto", params)
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def send_audio(self, chat_id: int, audio_path: str):
-        """
-        Send an audio file to a Telegram chat.
-
-        Args:
-        chat_id (int): The ID of the chat where the audio will be sent.
-        Audio_path (str): The path to the audio file.
-        """
-        self.send_action(chat_id, Actions.UPLOAD_AUDIO)
-        params = {
-            "chat_id": chat_id,
-            "audio": open(audio_path, "rb")
-        }
-        self.process_http_request("sendAudio", params)
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def send_document(self, chat_id: int, document_path: str):
-        """
-        Send a document to a Telegram chat.
-
-        Args:
-        chat_id (int): The ID of the chat where the document will be sent.
-        Document_path (str): The path to the document file.
-        """
-        self.send_action(chat_id=chat_id, action=Actions.UPLOAD_DOCUMENT)
-        params = {
-            "chat_id": chat_id,
-            "document": open(document_path, "rb")
-        }
-        self.process_http_request("sendDocument", params)
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def get_updates(self, offset: int = 0, limit: int = 100) -> list:
-        """
-        Retrieve updates from the Telegram bot and process the information.
-
-        Args:
-        offset (int, optional): The offset for pagination. Default is 0.
-        Limit (int, optional): The maximum number of updates to return. Defaults to 100.
-
-        Returns:
-        list: A list of updates.
-        """
-        try:
-            # Ensure self.updates exists and has at least one update to avoid IndexError
-            if self.updates:
-                last_update_id = self.updates[0]['update_id'] + 1
-                self.send_action(last_update_id, Actions.TYPING)
-            else:
-                self.send_action(offset, Actions.CHOOSE_STICKER)  # Use provided offset if no updates
-
-            params = {
-                "offset": offset,
-                "limit": limit
-            }
-
-            response = self.process_http_request("getUpdates", params)
-
-            # Check if the response is valid and contains the expected 'result' field
-            if response and 'result' in response:
-                res = response['result']
-
-                if res:
-
-                    self.chat_id = res[0]['message']['chat']['id']
-
-                    # Update the self.updates list with the new updates
-                    self.updates.extend(res)
-                    self.updates.sort(key=lambda x: x['update_id'])
-
-                    # Update the DataFrame with the new chat_id
-                    self.update_chat_info(self.chat_id)
-                    self.logger.info(f"Fetched {len(res)} updates.")
-
-                    # Extract and return the updates
-                    return res
-                else:
-                    self.logger.warning("No result in the response.")
-                    return []
-            else:
-                self.logger.warning(f"Failed to fetch updates: {response}")
-                return []
-
-        except Exception as e:
-            self.logger.error(f"Error in get_updates: {str(e)}", exc_info=True)
-            return []
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def update_chat_info(self, chat_id):
         """
@@ -347,23 +234,7 @@ class TelegramBot:
             self.df_chat_info.loc[self.df_chat_info['chat_id'] == chat_id, 'status'] = 'active'
 
     def run(self):
-        while True:
-            updates = self.get_updates()
-            if updates:
-                self.process_updates(updates)
-                self.updates = []
-
-                # Process the command in the chat
-                command = updates[0]['message']['text'].lower()
-                if command.startswith('/'):
-                    self.process_command(command, updates[0]['message'])
-                    self.save_server_msg()
-            else:
-                self.logger.warning("No updates received.")
-
-            # Check the server message status every 10 seconds
-            self.check_server_message()
-            time.sleep(10)
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def check_server_message(self):
         """
@@ -378,40 +249,10 @@ class TelegramBot:
                 self.send_reply_keyboard(self.chat_id, create_keyboard(['Start']))
 
     def screenshot(self):
-        """
-        Take a screenshot of the bot's interface and save it as a JPEG file.
-        """
-        self.send_action(self.chat_id, Actions.TYPING)
-        params = {
-            "chat_id": self.chat_id,
-            "reply_to_message_id": self.server_msg['message_id'],
-            "caption": "Here's a screenshot of StellarBot's interface:"
-        }
-        response = self.process_http_request("sendPhoto", params)
-        photo_id = response.get("result", {})["photo"][-1]["file_id"]
-        file_path = self.download_file(photo_id)
-        save_screenshot(file_path)
-        self.send_message(self.chat_id, "Screenshot saved as screenshot.jpg")
-        os.remove(file_path)
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def download_file(self, photo_id):
-        """
-        Download a file from Telegram and save it locally.
-
-        Args:
-        photo_id (str): The ID of the photo file.
-        Returns:
-            str: The path where the file was saved.
-            None: If the file download fails.
-            """
-        response = requests.get(f"https://api.telegram.org/file/bot{self.token}/{photo_id}")
-        if response.status_code == 200:
-            file_path = f"screenshot_{datetime.now().strftime('%Y%m%d%H%M%S')}.jpg"
-            with open(file_path, "wb") as f:
-                f.write(response.content)
-            return file_path
-        else:
-            return None
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def process_command(self, command, message):
 
@@ -538,31 +379,14 @@ class TelegramBot:
 
     def start(self):
 
-        self.send_message(self.chat_id, "StellarBot is now in help mode.")
-        self.chat_states(1)
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def stop(self):
         self.send_message(self.chat_id, "StellarBot is now in idle mode.")
         self.chat_states(2)
 
     def process_updates(self, updates):
-        """
-        Process incoming updates from Telegram.
-
-        Args:
-        updates (list): A list of updates received from Telegram.
-        """
-        for update in updates:
-            server_msg = update.get("message", {})
-            if "text" in self.server_msg:
-                self.process_command(server_msg["text"], server_msg)
-
-            if "callback_query" in self.server_msg:
-                self.process_callback_query(self.server_msg["callback_query"])
-
-                if self.server_msg["callback_query"] == "cancel":
-
-                    self.send_message(self.chat_id, "Operation cancelled.")
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def process_callback_query(self, param):
         """

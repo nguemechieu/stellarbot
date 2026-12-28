@@ -1,3 +1,4 @@
+import os
 import requests
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QTimer, QRunnable, QThreadPool, Slot
@@ -15,13 +16,15 @@ class NewsFetcher(QRunnable):
     def __init__(self, callback):
         super().__init__()
         self.callback = callback  # function to call on completion
-        self.api_key = "demo"  # replace with your NewsData.io API key
+        self.api_key = os.environ.get("STELLARBOT_NEWSDATA_API_KEY", "")  # replace with your NewsData.io API key
         self.endpoint = f"https://newsdata.io/api/1/news?apikey={self.api_key}&q=forex%20market&language=en"
 
     def run(self):
         """Fetch forex news in background."""
+        if not self.api_key:
+            return
         try:
-            response = requests.get(self.endpoint, timeout=10)
+            response = requests.get(self.endpoint, timeout=10, allow_redirects=False)
             if response.status_code == 200:
                 data = response.json()
                 articles = [
@@ -45,7 +48,7 @@ class NewsFetcher(QRunnable):
                     QtCore.Q_ARG(object, [])
                 )
         except Exception as e:
-            logger.error(f"Exception fetching forex news: {e}")
+            logger.error("News request failed")
             QtCore.QMetaObject.invokeMethod(
                 self.callback,
                 QtCore.Qt.QueuedConnection,
