@@ -8,6 +8,7 @@ from stellar_sdk.client.requests_client import RequestsClient
 from urllib.parse import urlsplit
 import requests
 from stellarbot_app.public_account import HORIZON, fetch_account
+from stellarbot_app.market_labels import pair_key, pair_labels
 from src.modules.engine.workspace_records import WorkspaceRecords, embedded_records
 from ta.momentum import RSIIndicator
 from ta.trend import MACD
@@ -260,6 +261,7 @@ class SmartBot:
         try:
             while not self._stop_event.is_set():
                 pairs = self._create_trading_pairs()
+                labels = pair_labels(pairs)
                 if len(pairs)>20:
                     self._status("DEGRADED", "Research scan capped at 20 account markets per cycle")
                 for base, quote in pairs[:20]:
@@ -271,13 +273,14 @@ class SmartBot:
                         continue
                     self._apply_indicators(df)
                     pair = f"{base.code}/{quote.code}:{quote.issuer}"
+                    market_label = labels[pair_key((base, quote))]
                     signal = self._generate_signal(df, pair)
                     if not self._stop_event.is_set():
                         with self._lock:
-                            self.latest_signals[pair] = {"market": pair, "price": str(df.iloc[-1]["close"]), "rsi": str(df.iloc[-1]["RSI"]), "macd": str(df.iloc[-1]["MACD"]), "signal": signal["side"] if signal else "HOLD", "observed_at": datetime.now().astimezone().isoformat()}
+                            self.latest_signals[pair] = {"market": pair, "market_label": market_label, "price": str(df.iloc[-1]["close"]), "rsi": str(df.iloc[-1]["RSI"]), "macd": str(df.iloc[-1]["MACD"]), "signal": signal["side"] if signal else "HOLD", "observed_at": datetime.now().astimezone().isoformat()}
                             observations = list(self.latest_signals.values())
                         self.records.ready("analysis", observations)
-                        self._status("RUNNING", f"Research signal: {signal['side'] if signal else 'HOLD'} · {pair}")
+                        self._status("RUNNING", f"Research signal: {signal['side'] if signal else 'HOLD'} · {market_label}")
                 self._stop_event.wait(self.interval_seconds)
         except Exception:
             self._status("DEGRADED", "Research data unavailable")

@@ -1,5 +1,6 @@
 """Original DEX chart manager, preserving all five chart types and exact pair identity."""
 import pandas as pd
+from stellarbot_app.market_labels import pair_key, pair_label, pair_labels, pair_tooltip
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtWidgets import QFrame,QVBoxLayout,QHBoxLayout
 from src.modules.frames.bar_chart import BarChart
@@ -18,6 +19,7 @@ class Charts(QFrame):
         self.chart_type="candle"
         self.available_charts={"bar":BarChart,"candle":DexTradingChart,"heikin-ashi":HeikinAshi,"line":LineChart,"renko":Renko}
         self._evidence={}
+        self._pair_labels={}
         layout=style_layout(self)
         header(layout,"DEX charts","Five chart types · synchronized, completed candles for exact Stellar assets.")
         toolbar=QHBoxLayout()
@@ -46,15 +48,18 @@ class Charts(QFrame):
         self.assets_combobox1.clear()
         self.assets_combobox2.clear()
         pairs=self.bot._create_trading_pairs()
+        self._pair_labels=pair_labels(pairs)
         if pairs:
-            self.assets_combobox1.addItem("XLM",pairs[0][0])
-            for _,quote in pairs:
-                self.assets_combobox2.addItem(f"{quote.code}:{quote.issuer}",quote)
+            self.assets_combobox1.addItem(pairs[0][0].code,pairs[0][0])
+            for pair in pairs:
+                base,quote=pair
+                display=self._pair_labels[pair_key(pair)].split('/',1)[1]
+                self.assets_combobox2.addItem(display,quote)
+                self.assets_combobox2.setItemData(self.assets_combobox2.count()-1,pair_tooltip(pair),QtCore.Qt.ItemDataRole.ToolTipRole)
 
     @staticmethod
     def key(pair):
-        base,quote=pair
-        return base.code,base.issuer,quote.code,quote.issuer
+        return pair_key(pair)
 
     def add_chart(self):
         base,quote=self.assets_combobox1.currentData(),self.assets_combobox2.currentData()
@@ -94,8 +99,11 @@ class Charts(QFrame):
             view=cls(tab,self.controller,evidence.copy())
         tab.chart_widget=view
         body.addWidget(view)
-        self.notebook.addTab(tab,f"{pair[0].code}/{pair[1].code} · {kind}")
-        self.notebook.setTabToolTip(self.notebook.indexOf(tab),f"{pair[0].code}/{pair[1].code}:{pair[1].issuer}")
+        market=self._pair_labels.get(key,pair_label(pair))
+        view.canvas.market=market
+        view.canvas.setToolTip(pair_tooltip(pair))
+        self.notebook.addTab(tab,f"{market} · {kind}")
+        self.notebook.setTabToolTip(self.notebook.indexOf(tab),pair_tooltip(pair))
         self.notebook.setCurrentWidget(tab)
         status_message(self.status_label,"Charts share the same exact-pair candle observation.","ready")
 

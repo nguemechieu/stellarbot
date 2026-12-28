@@ -2,6 +2,7 @@
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 import json
+from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QDialog,QPlainTextEdit
@@ -65,8 +66,11 @@ class OrderBookFrame(QFrame):
 
     def _load_pairs(self):
         self.pair_selector.clear()
-        for base,quote in self.bot._create_trading_pairs():
-            self.pair_selector.addItem(f"{base.code}/{quote.code}:{quote.issuer}",(base,quote))
+        pairs=self.bot._create_trading_pairs()
+        labels=pair_labels(pairs)
+        for pair in pairs:
+            self.pair_selector.addItem(labels[pair_key(pair)],pair)
+            self.pair_selector.setItemData(self.pair_selector.count()-1,pair_tooltip(pair),Qt.ItemDataRole.ToolTipRole)
 
     def _on_pair_changed(self):
         self.bids_table.setRowCount(0)
