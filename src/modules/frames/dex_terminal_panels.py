@@ -6,7 +6,7 @@ from os import environ
 from PySide6.QtCore import Qt, QTimer, QSettings
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QComboBox,
-    QPushButton, QTabWidget, QWidget,
+    QPushButton, QTabWidget, QWidget, QLayout, QSizePolicy,
 )
 
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
@@ -102,6 +102,8 @@ class OrderTicket(QFrame):
         self.setMinimumWidth(228)
         self.setMaximumWidth(350)
         layout = panel(self, "Order ticket")
+        # Propagate explicit form minimums through the nested splitters.
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.market = label("Select market", "workspaceChip")
         layout.addWidget(self.market)
         self.identity = label("")
@@ -147,8 +149,20 @@ class OrderTicket(QFrame):
         self.timer.start(1000)
         self.set_side("buy")
 
+    def protect_controls(self):
+        """Never let platform style or font metrics shrink a financial control."""
+        for widget in (self.buy, self.sell, self.quantity, self.price, self.review):
+            widget.ensurePolished()
+            height = max(38, widget.minimumSizeHint().height())
+            if widget.minimumHeight() != height:
+                widget.setMinimumHeight(height)
+            policy=widget.sizePolicy()
+            if (policy.horizontalPolicy(),policy.verticalPolicy())!=(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Fixed):
+                widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
     def showEvent(self,event):
         super().showEvent(event)
+        self.protect_controls()
         self.refresh_ticket()
 
     def current(self):
@@ -186,6 +200,7 @@ class OrderTicket(QFrame):
         self.review.setProperty("side", side)
         self.review.style().unpolish(self.review)
         self.review.style().polish(self.review)
+        self.protect_controls()
         self.refresh_ticket()
 
     def terms(self):
