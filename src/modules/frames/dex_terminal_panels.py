@@ -6,7 +6,7 @@ import json
 from PySide6.QtCore import Qt, QTimer, QSettings
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem, QComboBox,
-    QPushButton, QTabWidget, QWidget, QLayout, QSizePolicy, QMessageBox, QDialog,
+    QPushButton, QTabWidget, QWidget, QLayout, QSizePolicy,
 )
 
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
@@ -296,8 +296,8 @@ class OrderTicket(QFrame):
         self.blocker=label("", "workspaceStatus")
         self.blocker.setAccessibleName("Order placement readiness")
         layout.addWidget(self.blocker)
-        self.reconnect=secondary("Reconnect to enable trading",self.reconnect_for_trading)
-        layout.addWidget(self.reconnect)
+        self.enable_trading=secondary("Enable trading",self.enable_trading_here)
+        layout.addWidget(self.enable_trading)
         self.pending_check=secondary("Check outstanding transaction",self.open_pending)
         layout.addWidget(self.pending_check)
         self.status = label("No order submitted.", "workspaceStatus")
@@ -545,8 +545,8 @@ class OrderTicket(QFrame):
         elif pending:
             reason="An outstanding transaction must be checked before another order."
         elif not local:
-            reason=("Reconnect and authorize real Mainnet Buy / Sell at sign-in."
-                    if self.scope[0]=="mainnet" else "Reconnect with trading enabled and your matching secret.")
+            reason=("Enable trading for this Mainnet wallet."
+                    if self.scope[0]=="mainnet" else "Enable trading for this wallet.")
         elif self.quote_request is not None and self.order_type.currentData()=="market":
             reason="Reading the current market price…"
         self.review.setEnabled(valid and online and local and not pending and not journal_error)
@@ -554,25 +554,19 @@ class OrderTicket(QFrame):
                        "unavailable" if (journal_error or pending or not online) else "idle" if reason else "ready")
         self.review.setToolTip(self.blocker.text())
         self.mode.setText(f"{self.scope[0].capitalize()} · {'Trading enabled' if local else 'Watch-only'}")
-        self.reconnect.setVisible(online and not local and not pending and callable(getattr(self.controller,"logout",None)))
+        self.enable_trading.setVisible(online and not local and callable(getattr(self.controller,"authorize_manual_trading",None)))
         self.pending_check.setVisible(online and pending)
         self.pending_check.setEnabled(online and pending)
 
-    def reconnect_for_trading(self):
-        if not self.current() or not callable(getattr(self.controller,"logout",None)):
+    def enable_trading_here(self):
+        authorize=getattr(self.controller,"authorize_manual_trading",None)
+        if not self.current() or not callable(authorize):
             return
-        if QMessageBox.question(self,"Reconnect for trading",
-            "Sign out of this local session? Running bots stop; existing ledger offers remain open. Reconnect with trading enabled.",
-            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
-            controller=self.controller
-            # Close standalone order modal before retiring its parent workspace.
-            top=self.window()
-            if isinstance(top,QDialog):
-                top.reject()
-                QTimer.singleShot(0,controller.logout)
-            else:
-                controller.logout()
+        enabled=authorize()
+        if self.current():
+            status_message(self.status,"Trading enabled for this wallet. Review your order and click Place."
+                           if enabled else "Trading not enabled. Your connected wallet and order terms are unchanged.","idle")
+            self.refresh_ticket()
 
     def open_pending(self):
         if not self.current():

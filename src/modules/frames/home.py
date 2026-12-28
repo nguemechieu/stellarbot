@@ -83,6 +83,8 @@ class Home(QFrame):
         row.addWidget(account_label)
         self.signing_state=label(f"{(self.controller.network or 'disconnected').upper()} · PUBLIC SESSION", "workspaceChip")
         row.addWidget(self.signing_state)
+        self.enable_trading=secondary("Enable trading",self._enable_trading)
+        row.addWidget(self.enable_trading)
         self.lock_signing=secondary("Lock signing",self._lock_signing)
         row.addWidget(self.lock_signing)
         self.signing_timer=QTimer(self)
@@ -93,14 +95,22 @@ class Home(QFrame):
         row.addWidget(secondary("Log out", self.controller.logout))
         layout.addWidget(bar)
 
+    def _enable_trading(self):
+        self.controller.authorize_manual_trading()
+        self._update_signing_state()
+
     def _lock_signing(self):
         self.controller.revoke_signing()
         self._update_signing_state()
 
     def _update_signing_state(self):
         remaining=self.controller.signing_remaining()
-        self.signing_state.setText(f"{(self.controller.network or 'disconnected').upper()} · Signing {remaining//60:02d}:{remaining%60:02d}"
-                                   if remaining else f"{(self.controller.network or 'disconnected').upper()} · PUBLIC SESSION")
+        ready=self.controller.manual_trading_ready()
+        network=(self.controller.network or "disconnected").upper()
+        self.signing_state.setText(f"{network} · {'TRADING' if ready else 'SIGNING'} {remaining//60:02d}:{remaining%60:02d}"
+                                   if remaining else f"{network} · WATCH-ONLY")
+        self.enable_trading.setVisible(not ready)
+        self.enable_trading.setEnabled(bool(self.controller.bot is not None and not self.controller.offline))
         self.lock_signing.setVisible(bool(remaining))
 
     def _refresh_activity(self):

@@ -429,16 +429,16 @@ class WalletOperationDialog(QDialog):
                     pending=True
                 self.prepare.setEnabled(signer is not None and not pending)
                 if signer is None and not pending and self._current():
-                    self.status.setText("Sign in with local signing enabled to place an order."
+                    self.status.setText("Enable trading in the connected workspace to place an order."
                         if self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1"
-                        else "Sign in and authorize real Mainnet Buy / Sell for this session.")
+                        else "Enable trading and authorize real Mainnet Buy / Sell for this session.")
             self.local_submit.setEnabled(False)
             return
         self.local_submit.setEnabled(bool(signer is not None and self.prepared is not None
                                           and not self.busy and not self.attempted))
         self.local_submit.setToolTip(
             "Confirm and sign the exact reviewed transaction with your current session."
-            if signer is not None else "No eligible local signing session. Use your external wallet or sign in again.")
+            if signer is not None else "No eligible local signing session. Enable trading in the workspace or use your external wallet.")
 
     def _current(self):
         return (not getattr(self.controller,"offline",False)
@@ -672,7 +672,7 @@ class WalletOperationDialog(QDialog):
             if self.direct_order:
                 if (self._direct_signer is None or self._local_session() is not self._direct_signer
                         or (value.network,value.account)!=self.key):
-                    self.status.setText("Signing session changed or expired. No order placed. Close and sign in again.")
+                    self.status.setText("Signing session changed or expired. No order placed. Close and enable trading again.")
                     return
                 self._submit_local()
                 return

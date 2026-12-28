@@ -14,7 +14,7 @@ The displayed pair uses token symbols; the order ticket and submission progress 
   Amendment uses the remaining selling amount and buying units per selling unit;
   the old offer's liabilities are not credited during preflight, so some otherwise
   valid replacements may be refused. Cancellation removes only any surviving remainder.
-- For trading, sign in with your matching secret and select **Enable trading with local signing (15 minutes)**. For manual Mainnet orders, also explicitly select **Allow real Mainnet Buy / Sell orders for this session**. This is disabled at every new login and is not an environment setting or a bot mandate. The Place click is still the authorization for each order; other wallet operations retain their separate controls. In the
+- Select **Enable trading** from the connected workspace header or order ticket. No logout, reconnection, chart reset, or order-term reset is needed. If the current network/account signer is still unlocked, approve manual Mainnet orders for its remaining time without re-entering the secret. If you used public-only login or the key was locked/expired, enter the matching secret once into the masked local authorization dialog; a new signer is valid for at most 15 minutes. Mainnet authorization explicitly permits real manual Buy/Sell, never a bot or other wallet operations, and is not saved or set globally. You can alternatively opt in at login. The Place click remains the authorization for each order; other wallet operations retain their separate controls. In the
   integrated desk, select Buy or Sell, enter the base quantity and limit price,
   then click **Place limit buy/sell**. That click authorizes exactly those terms:
   fresh preflight, internal envelope construction, signing, atomic journal
@@ -23,7 +23,7 @@ The displayed pair uses token symbols; the order ticket and submission progress 
   order form for quantity and price before its Place action.
 - An expired/replaced session, missing signing authority, unsupported network,
   inadequate balance, pending hash or disabled Mainnet opt-in blocks placement.
-  The ticket now shows the blocking reason, reconnect action when signing is unavailable,
+  The ticket shows the blocking reason and in-place **Enable trading** action when signing is unavailable,
   and **Check outstanding transaction** even from a watch-only session. Uncertain
   submission remains pending; check the ledger instead of resending. The receipt
   shows confirmed ledger outcome or a specific reason (including spendable amount and reserves);

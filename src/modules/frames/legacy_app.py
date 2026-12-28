@@ -109,6 +109,8 @@ class StellarBot(QMainWindow):
         self.network = None
         self.account_snapshot = None
         self.signing_session = None
+        self._authorization_epoch=0
+        self._authorizing_trading=False
         self.signing_timer = QtCore.QTimer(self)
         self.signing_timer.timeout.connect(self.signing_remaining)
         self.signing_timer.start(1000)
@@ -267,7 +269,60 @@ class StellarBot(QMainWindow):
             return 0
         return session.remaining()
 
+    def manual_trading_ready(self):
+        signer=self.signing_session
+        return bool(self.bot is not None and not self.offline and not getattr(self,"_closing",False)
+                    and signer is not None and signer.permits_manual_order(self.network,self.account_id))
+
+    def authorize_manual_trading(self):
+        """Enable signing for the currently connected wallet without replacing its workspace."""
+        from PySide6.QtWidgets import QDialog
+        from stellarbot_app.wallet_operations import PASSPHRASES, WalletOperationError
+        from src.modules.frames.trading_authorization import TradingAuthorizationDialog
+        if (self.bot is None or self.offline or getattr(self,"_closing",False)
+                or self.network not in PASSPHRASES or self._authorizing_trading):
+            return False
+        if self.manual_trading_ready():
+            return True
+        self.signing_remaining()  # retire an expired signer and stop its bot if necessary
+        scope=(self.network,self.account_id)
+        bot, previous, epoch=self.bot,self.signing_session,self._authorization_epoch
+        snapshot=self.account_snapshot
+        if snapshot is None or (snapshot.network,snapshot.account_id)!=scope:
+            return False
+        existing=bool(previous is not None and previous.permits(*scope))
+        self._authorizing_trading=True
+        dialog=None
+        candidate=None
+        try:
+            dialog=TradingAuthorizationDialog(self,*scope,existing=existing)
+            if dialog.exec()!=QDialog.DialogCode.Accepted or not dialog.approved:
+                return False
+            candidate=dialog.take_candidate()
+            # An intervening logout, lock, account switch or signer change invalidates the grant.
+            if (self.bot is not bot or self.offline or getattr(self,"_closing",False)
+                    or (self.network,self.account_id)!=scope or self.signing_session is not previous
+                    or self._authorization_epoch!=epoch):
+                return False
+            if existing:
+                return previous.authorize_manual_orders(*scope)
+            if candidate is None or not candidate.permits_manual_order(*scope):
+                return False
+            self.signing_session=candidate
+            candidate=None  # the connected controller now owns the signer
+            return True
+        except WalletOperationError:
+            return False
+        finally:
+            if candidate is not None:
+                candidate.revoke()
+            if dialog is not None:
+                dialog.clear()
+                dialog.deleteLater()
+            self._authorizing_trading=False
+
     def revoke_signing(self):
+        self._authorization_epoch+=1
         if self.signing_session is not None:
             self.signing_session.revoke()
             self.signing_session=None
@@ -316,7 +371,7 @@ class StellarBot(QMainWindow):
 
     def configure_automated_bot(self):
         if self.bot is None or self.offline or not self.signing_remaining():
-            self.show_error("Sign in with local signing enabled to authorize an automated bot.")
+            self.show_error("Enable local trading first, then separately authorize an automated bot.")
             return
         from src.modules.frames.bot_mandate_dialog import BotMandateDialog
         dialog=BotMandateDialog(self)
