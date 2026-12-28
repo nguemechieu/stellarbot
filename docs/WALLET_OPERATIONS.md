@@ -41,3 +41,27 @@ liquidity risks; this feature is not automated trading or a profit guarantee.
 Official Stellar references:
 - https://developers.stellar.org/docs/learn/fundamentals/liquidity-on-stellar-sdex-liquidity-pools
 - https://developers.stellar.org/docs/learn/fundamentals/lumens
+
+## Pool discovery, withdrawal and cleanup
+
+- **Liquidity Pool → Discover pools** opens a bounded public catalog (up to 50
+  entries) with optional exact reserve-asset filters. Select a row to prefill
+  the deposit dialog. The market labels omit issuer addresses, while full
+  exact identities and the canonical pool ID remain in tooltips.
+- **Withdraw selected** prepares a Classic withdrawal for explicitly selected
+  pool shares. Enter positive minimum received amounts for canonical reserve A
+  and B. The app checks observed shares, proportional reserves, trustline
+  authorization, receiving capacity and the network fee. Estimates are not
+  guarantees; only the signed transaction's minimum amounts constrain settlement.
+- **Remove empty trustline** removes the selected pool-share trustline only after
+  all shares are withdrawn. **Account Assets → Remove unused trustline** also
+  supports an issued-asset trustline only when its balance and both liabilities
+  are zero and no pool-share trustline depends on it. Reserve release depends on
+  sponsorship. No asset is transferred by these removal operations.
+
+The account pool table also shows observed pool-share ownership percentage and proportional reserve estimates, without displaying full issuer addresses in the primary asset labels.
+
+These controls share the same external signing, explicit submission, expiry and
+confirmation workflow. Realized fees and price-divergence loss cannot be
+calculated from a current reserve snapshot alone; historical position evidence
+is required and is not claimed here.
