@@ -12,11 +12,17 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 > **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live orders, move funds, create wallets, change trustlines, or sign transactions. Mainnet access provides public observations, not live execution. The original transaction controls are preserved, but live submission remains disabled pending verification. Do not run older exposed-key builds with real funds.
 
+## Modern desktop workspace
+
+The original Login, Home, Dashboard and all 16 frame classes now share a unified navy-and-teal workspace. Navigation is grouped into Account, Markets, Trading and Activity, while the existing SmartBot and chart/strategy workflows remain intact. Duplicate headings, synthetic performance tables and inactive file/menu placeholders were consolidated; no account or financial data is deleted.
+
+Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. Order and payment review controls are not executable quotes or live authorization.
+
 ## Current features
 
 | Capability | Status |
 | --- | --- |
-| Original Login, Home, Dashboard and 16 workspace tabs | Restored; public account session, Testnet default |
+| Original Login, Home, Dashboard and 16 workspace tabs | Modernized in place; grouped navigation, public account session, Testnet default |
 | Stellar Testnet and Mainnet account monitoring | Available through the original workspace or optional monitor |
 | Asset balances and trustline inspection | Available; exact issuer and liquidity-pool identity, not just token symbol |
 | Historical market data | Available through the read-only Horizon importer |
@@ -168,4 +174,5 @@ Report ordinary bugs through [GitHub Issues](https://github.com/nguemechieu/stel
 ## License
 
 [Apache License 2.0](LICENSE). StellarBot is an independent application; it is not an official Stellar Development Foundation product.
+
 

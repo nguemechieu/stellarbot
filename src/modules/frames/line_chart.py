@@ -34,14 +34,6 @@ class LineChart(QWidget):
         toolbar = QHBoxLayout()
 
         # Buttons for chart management
-        add_chart_button = QPushButton("Add Chart", self)
-        add_chart_button.clicked.connect(self.add_chart)
-        toolbar.addWidget(add_chart_button)
-
-        remove_chart_button = QPushButton("Remove Chart", self)
-        remove_chart_button.clicked.connect(self.remove_chart)
-        toolbar.addWidget(remove_chart_button)
-
         refresh_button = QPushButton("Refresh Data", self)
         refresh_button.clicked.connect(self.refresh_chart)
         toolbar.addWidget(refresh_button)
@@ -76,3 +68,4 @@ class LineChart(QWidget):
     def save_chart(self):
         if self.canvas:
             self.canvas.save_dialog()
+

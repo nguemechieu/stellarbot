@@ -8,6 +8,7 @@ from stellar_sdk.client.requests_client import RequestsClient
 from urllib.parse import urlsplit
 import requests
 from stellarbot_app.public_account import HORIZON, fetch_account
+from src.modules.engine.workspace_records import WorkspaceRecords, embedded_records
 from ta.momentum import RSIIndicator
 from ta.trend import MACD
 
@@ -79,6 +80,10 @@ class SmartBot:
         self.account = None
         self._stop_event = threading.Event()
         self._refresh_thread = None
+        self._session_closed = threading.Event()
+        self.records = WorkspaceRecords()
+        self.latest_signals = {}
+        self.snapshot = None
 
         # --- Default pair ---
         self.selling = Asset.native()
@@ -131,7 +136,9 @@ class SmartBot:
     def _set_snapshot(self, snapshot):
         if snapshot.account_id != self.account_id or snapshot.network != self.network:
             raise RuntimeError("Account context mismatch.")
+        self.snapshot = snapshot
         balances = []
+        self.buying = None
         for b in snapshot.balances:
             row = {"asset_type": b.kind, "balance": str(b.amount)}
             if b.kind.startswith("credit_"):
@@ -140,41 +147,92 @@ class SmartBot:
                     self.buying = Asset(b.code, b.issuer)
             elif b.kind == "liquidity_pool_shares":
                 row["liquidity_pool_id"] = b.issuer
+            for name in ("limit", "buying_liabilities", "selling_liabilities"):
+                value = getattr(b, name, None)
+                if value is not None:
+                    row[name] = str(value)
             balances.append(row)
         self.accounts_df = pd.DataFrame([{"account_id": snapshot.account_id,
                                          "balances": balances,
                                          "last_modified_ledger": snapshot.ledger}])
         self.assets_df = pd.DataFrame(balances)
+        self.records.ready("balances", balances)
 
     def refresh_public_records(self):
-        if self._refresh_thread and self._refresh_thread.is_alive():
+        if self._session_closed.is_set() or (self._refresh_thread and self._refresh_thread.is_alive()):
             return
         self._refresh_thread = threading.Thread(target=self._initialize_account, daemon=True)
         self._refresh_thread.start()
 
+    def close_session(self):
+        self._session_closed.set()
+        self.stop()
+
     def _initialize_account(self):
-        # Public records only; never block login or send a credential to Horizon.
+        # Each observation has independent availability. A failed provider read
+        # cannot turn a stale account balance or failed history into zero.
+        self.records.loading("balances")
+        try:
+            snapshot = self.controller.fetch_account(self.account_id, self.network)
+            if not self._session_closed.is_set():
+                self._set_snapshot(snapshot)
+        except Exception:
+            self.records.unavailable("balances")
         readers = (
-            ("transactions_df", lambda: self.server.transactions().for_account(self.account_id).limit(50).call(), False),
-            ("effects_df", lambda: self.server.effects().for_account(self.account_id).limit(50).call(), True),
-            ("offers_df", lambda: self.server.offers().for_account(self.account_id).limit(50).call(), True),
-            ("payments_df", lambda: self.server.payments().for_account(self.account_id).limit(50).call(), False),
+            ("transactions", lambda: self.server.transactions().for_account(self.account_id).order(desc=True).limit(50).call(), 50),
+            ("effects", lambda: self.server.effects().for_account(self.account_id).order(desc=True).limit(50).call(), 50),
+            ("offers", lambda: self.server.offers().for_account(self.account_id).limit(50).call(), 50),
+            ("payments", lambda: self.server.payments().for_account(self.account_id).order(desc=True).limit(50).call(), 50),
+            ("trades", lambda: self.server.trades().for_account(self.account_id).order(desc=True).limit(50).call(), 50),
+            ("ledger", lambda: self.server.ledgers().order(desc=True).limit(25).call(), 25),
+            ("market_assets", lambda: self.server.assets().order(desc=True).limit(100).call(), 100),
         )
-        for name, reader, flatten in readers:
-            if self._stop_event.is_set():
-                break
+        for name, reader, limit in readers:
+            if self._session_closed.is_set():
+                return
+            self.records.loading(name)
             try:
-                data = reader()
-                rows = data.get("_embedded", {}).get("records", []) if flatten else [data]
-                setattr(self, name, pd.DataFrame(rows))
+                rows = embedded_records(reader(), limit)
+                if self._session_closed.is_set():
+                    return
+                self.records.ready(name, rows)
+                df = pd.DataFrame([{"_embedded":{"records":rows}}]) if name in {"payments", "transactions"} else pd.DataFrame(rows)
+                attr = name + "_df"
+                if name != "market_assets":
+                    setattr(self, attr, df)
             except Exception:
-                self.logger.warning("%s unavailable", name)
+                self.records.unavailable(name)
+        # Pool IDs are taken only from the verified connected account.
+        if self._session_closed.is_set():
+            return
+        self.records.loading("liquidity")
+        try:
+            obs = self.records.get("balances")
+            if obs.state != "ready":
+                raise ValueError("Account unavailable")
+            pools = []
+            pool_rows = [r for r in obs.rows if r.get("asset_type") == "liquidity_pool_shares"]
+            if len(pool_rows) > 20:
+                raise ValueError("Too many liquidity pools for bounded refresh")
+            for row in pool_rows:
+                if self._session_closed.is_set():
+                    return
+                pool_id = row["liquidity_pool_id"]
+                pool = self.server.liquidity_pools().liquidity_pool(pool_id).call()
+                if not isinstance(pool, dict) or pool.get("id") != pool_id:
+                    raise ValueError("Liquidity pool identity mismatch")
+                pools.append(dict(pool, my_shares=row["balance"]))
+            self.records.ready("liquidity", pools)
+        except Exception:
+            self.records.unavailable("liquidity")
 
     # ===============================================================
     # START/STOP
     # ===============================================================
     def start(self):
         with self._lock:
+            if self._session_closed.is_set():
+                raise RuntimeError("Account session closed.")
             if self.running or (self.thread and self.thread.is_alive()):
                 return
             if self.buying is None:
@@ -201,7 +259,10 @@ class SmartBot:
         """Preserve the original MACD/RSI rules as read-only signal research."""
         try:
             while not self._stop_event.is_set():
-                for base, quote in self._create_trading_pairs():
+                pairs = self._create_trading_pairs()
+                if len(pairs)>20:
+                    self._status("DEGRADED", "Research scan capped at 20 account markets per cycle")
+                for base, quote in pairs[:20]:
                     if self._stop_event.is_set():
                         break
                     df = self._fetch_ohlcv(base, quote)
@@ -212,6 +273,10 @@ class SmartBot:
                     pair = f"{base.code}/{quote.code}:{quote.issuer}"
                     signal = self._generate_signal(df, pair)
                     if not self._stop_event.is_set():
+                        with self._lock:
+                            self.latest_signals[pair] = {"market": pair, "price": str(df.iloc[-1]["close"]), "rsi": str(df.iloc[-1]["RSI"]), "macd": str(df.iloc[-1]["MACD"]), "signal": signal["side"] if signal else "HOLD", "observed_at": datetime.now().astimezone().isoformat()}
+                            observations = list(self.latest_signals.values())
+                        self.records.ready("analysis", observations)
                         self._status("RUNNING", f"Research signal: {signal['side'] if signal else 'HOLD'} · {pair}")
                 self._stop_event.wait(self.interval_seconds)
         except Exception:
@@ -329,3 +394,4 @@ class SmartBot:
 
     def _on_market_update(self, event, data):
         self._status("RUNNING", "Research market observation updated")
+

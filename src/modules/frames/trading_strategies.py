@@ -1,95 +1,58 @@
-from PySide6 import QtWidgets, QtCore
+"""Existing strategy frame, connected to the original SmartBot and research report."""
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton
+from src.modules.frames.workspace_ui import style_layout, header, label, secondary, status_message
 
-class TradingStrategies(QtWidgets.QWidget):
-    def __init__(self, parent=None, controller=None):
-        """Initialize the Trading Strategies widget."""
+
+class TradingStrategies(QFrame):
+    def __init__(self,parent=None,controller=None):
         super().__init__(parent)
         self.controller = controller
+        layout = style_layout(self)
+        header(layout,"Trading strategies","Your existing MACD/RSI bot · research-only until wallet execution is independently verified.")
+        layout.addWidget(label("MACD (12, 26, 9) + RSI (14)", "sectionTitle"))
+        layout.addWidget(label("BUY: MACD above signal and RSI below 30. SELL research signal: MACD below signal and RSI above 70. Completed one-hour candles; exact issuer-qualified pairs."))
+        self.status = label("Stopped","workspaceStatus")
+        layout.addWidget(self.status)
+        actions = QHBoxLayout()
+        self.start_button = QPushButton("Start research bot")
+        self.start_button.clicked.connect(self.start)
+        self.stop_button = secondary("Stop research bot",self.stop)
+        self.paper_button = secondary("Backtest strategy",controller.open_research)
+        for button in (self.start_button,self.stop_button,self.paper_button):
+            actions.addWidget(button)
+        actions.addStretch()
+        layout.addLayout(actions)
+        layout.addWidget(label("Evidence from the latest paper experiment","sectionTitle"))
+        self.performance = label("No experiment yet; historical returns and success rates are not invented.")
+        layout.addWidget(self.performance)
+        layout.addStretch()
+        self.timer=QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(1000)
+        self.refresh()
 
-        # Layout for the widget
-        layout = QtWidgets.QVBoxLayout(self)
+    def start(self):
+        try:
+            self.controller.start_bot()
+        except RuntimeError as exc:
+            status_message(self.status,str(exc),"unavailable")
+        self.refresh()
 
-        # Create the trading strategies section
-        self.create_widgets(layout)
+    def stop(self):
+        self.controller.stop_bot()
+        self.refresh()
 
-    def create_widgets(self, layout):
-        """Create and arrange widgets for the trading strategies section."""
-        active_strategies_frame = self.create_frame("#D3D3D3", "Example Strategies — not deployed")
-        layout.addWidget(active_strategies_frame)
-
-        # Active Strategies Headers
-        headers = ["Strategy Name", "Description", "Timeframe", "Assets Traded", "Signal Type"]
-        header_x_positions = [10, 130, 300, 400, 500]
-
-        # Add header labels
-        for i, header in enumerate(headers):
-            label = QtWidgets.QLabel(header)
-            label.setGeometry(header_x_positions[i], 50, 120, 30)
-            layout.addWidget(label)
-
-        # Example active strategy data
-        active_strategy_data = [
-            ("Trend Following", "Follows the prevailing market trend", "Daily", "BTC, ETH", "Buy/Sell Signal"),
-            ("Mean Reversion", "Trades when prices deviate from the mean", "4H", "Stocks", "Entry/Exit Signal")
-
-        ]
-
-        y_position = 80
-        for strategy in active_strategy_data:
-            for i, value in enumerate(strategy):
-                entry = QtWidgets.QLineEdit(value)
-                entry.setReadOnly(True)
-                entry.setAlignment(QtCore.Qt.AlignCenter)
-                entry.setGeometry(header_x_positions[i], y_position, 120, 30)
-                layout.addWidget(entry)
-            y_position += 30
-
-        # Performance section
-        performance_frame = self.create_frame("#C8C8C8", "Illustrative performance — not actual results")
-        layout.addWidget(performance_frame)
-
-        # Performance Headers
-        performance_headers = ["Strategy Name", "Total Trades", "% Win", "% Loss", "Net P/L", "Avg Holding Time", "Success Rate"]
-        performance_x_positions = [10, 130, 240, 320, 400, 480, 550]
-
-        for i, header in enumerate(performance_headers):
-            label = QtWidgets.QLabel(header, self)
-            label.setStyleSheet("font-size: 12px; font-weight: bold; color: #003366;")
-            label.setGeometry(performance_x_positions[i], 50, 120, 30)
-            layout.addWidget(label)
-
-        # Example performance data
-        performance_data = [
-            ("Trend Following", "150", "60%", "40%", "$5000", "2 Days", "65%"),
-            ("Mean Reversion", "120", "55%", "45%", "$2000", "4 Hours", "58%"),
-            ("Arbitrage", "80", "45%", "55%", "$1500", "1 Hour", "70%"),
-            ("Volatility", "100", "50%", "50%", "$1000", "3 Days", "75%"),
-            ("Pair Trading", "180", "65%", "35%", "$2500", "1 Hour", "80%"),
-            ("Spread Trading", "75", "40%", "60%", "$1200", "2 Hours", "78%")
-        ]
-
-        y_position = 80
-        for performance in performance_data:
-            for i, value in enumerate(performance):
-                entry = QtWidgets.QLineEdit(value, self)
-                entry.setReadOnly(True)
-                entry.setAlignment(QtCore.Qt.AlignCenter)
-                entry.setGeometry(performance_x_positions[i], y_position, 120, 30)
-                layout.addWidget(entry)
-            y_position += 30
-
-    def create_frame(self, bg_color, title):
-        """Create a styled frame with a title label."""
-        frame = QtWidgets.QFrame()
-
-        frame.setFixedSize(600, 250)
-
-        title_label = QtWidgets.QLabel(title, frame)
-
-        title_label.setGeometry(10, 10, 200, 30)
-        title_label.setStyleSheet(f"background-color: {bg_color}; color: white; font-weight: bold; font-size: 20px;")
-        frame.setLayout(QtWidgets.QVBoxLayout())
-
-
-        return frame
-
+    def refresh(self):
+        bot=self.controller.bot
+        running=bool(bot and bot.running)
+        self.start_button.setEnabled(bool(bot and not running))
+        self.stop_button.setEnabled(running)
+        state=self.controller.server_msg
+        status_message(self.status,f"{state.get('status','STOPPED')} · {state.get('message','Research only')}",
+                       "ready" if running else "idle")
+        report=getattr(getattr(self.controller,"research_window",None),"report",None)
+        if report:
+            self.performance.setText(f"HYPOTHETICAL · {report['simulated_fill_count']} fills · Return fraction {report['return_fraction']} · Ending quote equity {report['ending_equity_quote']} · Dataset {report['dataset_sha256'][:12]}…")
+        else:
+            self.performance.setText("No validated experiment yet. Run a backtest to see results.")

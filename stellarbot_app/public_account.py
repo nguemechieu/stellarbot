@@ -27,6 +27,9 @@ class Balance:
     amount: Decimal
     authorized: bool | None
     kind: str
+    limit: Decimal | None = None
+    buying_liabilities: Decimal | None = None
+    selling_liabilities: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -51,8 +54,23 @@ def _parse_balance(row: dict) -> Balance:
             raise ValueError
     except (InvalidOperation, ValueError):
         raise ObservationError("Invalid balance amount.") from None
+    def optional_amount(name):
+        value = row.get(name)
+        if value is None:
+            return None
+        try:
+            if not isinstance(value, str) or len(value) > 32:
+                raise ValueError
+            number = Decimal(value)
+            if not number.is_finite() or number < 0 or number.as_tuple().exponent < -7:
+                raise ValueError
+            return number
+        except (InvalidOperation, ValueError):
+            raise ObservationError("Invalid balance liability or limit.") from None
+
+    liabilities = (optional_amount("buying_liabilities"), optional_amount("selling_liabilities"))
     if kind == "native":
-        return Balance("XLM", "", amount, None, kind)
+        return Balance("XLM", "", amount, None, kind, None, *liabilities)
     if kind == "liquidity_pool_shares":
         pool = row.get("liquidity_pool_id")
         if not isinstance(pool, str) or len(pool) != 64 or any(
@@ -71,7 +89,7 @@ def _parse_balance(row: dict) -> Balance:
     authorized = row.get("is_authorized")
     if not isinstance(authorized, bool):
         authorized = None
-    return Balance(code, issuer, amount, authorized, kind)
+    return Balance(code, issuer, amount, authorized, kind, optional_amount("limit"), *liabilities)
 
 
 def fetch_account(account_id: str, network: str, *, get=None) -> AccountSnapshot:
@@ -104,3 +122,4 @@ def fetch_account(account_id: str, network: str, *, get=None) -> AccountSnapshot
     if len(identities) != len(balances) or sum(b.kind == "native" for b in balances) != 1:
         raise ObservationError("Ambiguous balance evidence.")
     return AccountSnapshot(account_id, network, ledger, datetime.now(timezone.utc), balances)
+

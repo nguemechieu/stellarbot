@@ -1,74 +1,76 @@
-from PySide6 import QtWidgets,  QtCore
-from PySide6.QtWidgets import QFrame
+"""Original risk workspace: real paper risk settings and actual research metrics."""
+from decimal import Decimal
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QFrame, QFormLayout, QHBoxLayout, QLineEdit, QPushButton
+from stellarbot_app.research import ResearchConfig, ResearchError
+from src.modules.frames.workspace_ui import style_layout, header, label, status_message, secondary
+
+LABELS = {
+    "initial_cash":"Initial quote cash", "fee_bps":"Assumed fee (bps)",
+    "slippage_bps":"Assumed slippage (bps)", "max_exposure":"Maximum exposure (fraction)",
+    "drawdown_limit":"Drawdown circuit breaker (fraction)",
+    "volume_participation":"Prior completed volume cap (fraction)"
+}
 
 
 class RiskManagement(QFrame):
     def __init__(self, parent=None, controller=None):
-        """Initialize the Risk Management widget."""
         super().__init__(parent)
-
-        self.setGeometry(0, 0, 1530, 780)
         self.controller = controller
-        # Main layout for the widget
-        layout = QtWidgets.QVBoxLayout(self)
+        layout = style_layout(self)
+        header(layout,"Risk management",
+               "Funded-spot paper research limits · live execution cannot be enabled by changing these settings.")
+        panel = QFrame(objectName="card")
+        form = QFormLayout(panel)
+        form.setContentsMargins(18,16,18,16)
+        config = getattr(controller,"research_config", ResearchConfig())
+        self.fields = {}
+        for name, value in config.__dict__.items():
+            entry = QLineEdit(str(value))
+            entry.setMaxLength(32)
+            self.fields[name] = entry
+            form.addRow(LABELS[name], entry)
+        layout.addWidget(panel)
+        row = QHBoxLayout()
+        self.save_button = QPushButton("Apply research limits")
+        self.save_button.clicked.connect(self.save_settings)
+        row.addWidget(self.save_button)
+        row.addWidget(secondary("Open paper research", controller.open_research))
+        row.addStretch()
+        layout.addLayout(row)
+        self.status = label("Settings apply to paper experiments only.", "workspaceStatus")
+        layout.addWidget(self.status)
+        layout.addWidget(label("Most recent paper experiment", "sectionTitle"))
+        self.metrics = label("No validated experiment yet. Run paper research to calculate drawdown and costs.")
+        layout.addWidget(self.metrics)
+        layout.addStretch()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.update_metrics)
+        self.timer.start(1500)
 
-        # Create the risk management section
-        self.create_widgets(layout)
+    def save_settings(self):
+        config = ResearchConfig(**{key:entry.text().strip() for key,entry in self.fields.items()})
+        try:
+            config.values()
+        except ResearchError as exc:
+            status_message(self.status,str(exc),"unavailable")
+            return
+        window = getattr(self.controller,"research_window",None)
+        if window is not None and window._busy:
+            status_message(self.status,"Finish or cancel the running experiment before changing settings.","unavailable")
+            return
+        self.controller.research_config = config
+        if window is not None:
+            for key,value in config.__dict__.items():
+                window.fields[key].setText(str(value))
+        status_message(self.status,"Paper research limits applied for this session.","ready")
 
-    def create_widgets(self, layout):
-        """Create and arrange widgets for the risk management section."""
-        # Risk Management Section
-        risk_management_frame = QtWidgets.QFrame(self)
-        risk_management_frame.setFixedHeight(200)
-        layout.addWidget(risk_management_frame)
-        risk_management_layout = QtWidgets.QVBoxLayout(risk_management_frame)
-        risk_management_label = QtWidgets.QLabel("Risk Management — example settings, not enforced", self)
-        risk_management_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #003366;")
-        risk_management_layout.addWidget(risk_management_label, alignment=QtCore.Qt.AlignCenter)
-
-        # Risk Management Headers
-        risk_headers = ["Max Risk per Trade (%)", "Max Daily Loss", "Stop-Loss Levels", "Take-Profit Levels"]
-        risk_data = ["2%", "$1000", "5%", "10%"]
-
-        # Create labels and entries for risk data
-        for header, data in zip(risk_headers, risk_data):
-            risk_row_layout = QtWidgets.QHBoxLayout()
-            label = QtWidgets.QLabel(header, self)
-            label.setStyleSheet("font-size: 12pt; font-weight: bold; color: #003366;")
-            risk_row_layout.addWidget(label)
-
-            entry = QtWidgets.QLineEdit(self)
-            entry.setFixedWidth(100)
-            entry.setText(data)
-            entry.setReadOnly(True)
-            risk_row_layout.addWidget(entry)
-            risk_management_layout.addLayout(risk_row_layout)
-
-        # Risk Metrics Section
-        risk_metrics_frame = QtWidgets.QFrame(self)
-        risk_metrics_frame.setStyleSheet("background-color: #C8C8C8; border: 1px solid #003366;")
-        risk_metrics_frame.setFixedHeight(200)
-        layout.addWidget(risk_metrics_frame)
-
-        risk_metrics_layout = QtWidgets.QVBoxLayout(risk_metrics_frame)
-        risk_metrics_label = QtWidgets.QLabel("Risk Metrics — examples only", self)
-        risk_metrics_label.setStyleSheet("font-size: 16pt; font-weight: bold; color: #003366;")
-        risk_metrics_layout.addWidget(risk_metrics_label, alignment=QtCore.Qt.AlignCenter)
-
-        # Risk Metrics Headers
-        metrics_headers = ["Sharpe Ratio", "Max Drawdown", "Risk-to-Reward Ratio", "Volatility"]
-        metrics_data = ["1.5", "15%", "2:1", "12%"]
-
-        # Create labels and entries for metrics data
-        for header, data in zip(metrics_headers, metrics_data):
-            metrics_row_layout = QtWidgets.QHBoxLayout()
-            label = QtWidgets.QLabel(header, self)
-            label.setStyleSheet("font-size: 12pt; font-weight: bold; color: #003366;")
-            metrics_row_layout.addWidget(label)
-            entry = QtWidgets.QLineEdit(self)
-            entry.setFixedWidth(100)
-            entry.setText(data)
-            entry.setReadOnly(True)
-            metrics_row_layout.addWidget(entry)
-            risk_metrics_layout.addLayout(metrics_row_layout)
-
+    def update_metrics(self):
+        view = getattr(self.controller, "research_window", None)
+        report = getattr(view,"report",None)
+        if not report:
+            self.metrics.setText("No validated experiment yet. Run paper research to calculate drawdown and costs.")
+            return
+        self.metrics.setText("HYPOTHETICAL · Max drawdown: " + str(Decimal(report["max_drawdown_fraction"])*100) +
+                             "% · Fees: " + report["transaction_cost_quote"] +
+                             " quote units · " + str(report["simulated_fill_count"]) + " simulated fills")
