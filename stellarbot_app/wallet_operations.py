@@ -459,12 +459,23 @@ def reconcile(network,tx_hash,*,expires=None,getter=None):
             if _get(network,"/",getter).get("network_passphrase")!=PASSPHRASES[network]:
                 return "UNCONFIRMED"
             bounds=[]
-            for order in ("asc","desc"):
+            # Observe ingestion first, then retention: avoid using a
+            # lower bound captured before a provider pruned its history.
+            for order in ("desc","asc"):
                 records=_get(network,"/ledgers",getter,{"order":order,"limit":1})["_embedded"]["records"]
                 closed=datetime.fromisoformat(records[0]["closed_at"].replace("Z","+00:00"))
+                if closed.tzinfo is None:
+                    return "UNCONFIRMED"
                 bounds.append(int(closed.timestamp()))
-            if bounds[0]<=expires-TIMEOUT and bounds[1]>expires:
-                return "EXPIRED_NOT_FOUND"
+            if bounds[1]<=expires-TIMEOUT and bounds[0]>expires:
+                # The first 404 can predate Horizon's ingestion of the final
+                # eligible ledger. Only absence observed AFTER checking retained
+                # coverage is evidence of expiration. Never infer settlement
+                # from the second query here: the caller can observe the receipt
+                # again and validate its account and time bounds.
+                status,_=_response("GET",network,"/transactions/"+tx_hash,getter=getter)
+                if status==404:
+                    return "EXPIRED_NOT_FOUND"
     except (WalletOperationError,KeyError,IndexError,TypeError,ValueError,AttributeError):
         pass
     return "UNCONFIRMED"
