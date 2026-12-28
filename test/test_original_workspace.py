@@ -71,7 +71,7 @@ def test_original_login_opens_all_existing_frames_and_logout(workspace):
     assert window.bot.keypair.public_key == ACCOUNT
     assert not hasattr(window, "secret_key")
     assert json.loads(SettingsManager.SETTINGS_FILE.read_text()) == {
-        "account_id": ACCOUNT, "remember_me": True}
+        "account_id": ACCOUNT, "remember_me": True, "network":"mainnet"}
     home = window.current_frame
     assert home.tab_widget.count() == len(FRAME_MODULES) == 16
     for i, (title, (module, name)) in enumerate(FRAME_MODULES.items()):

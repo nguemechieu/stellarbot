@@ -1,7 +1,8 @@
 """Original DEX chart manager, preserving all five chart types and exact pair identity."""
 import pandas as pd
 from stellarbot_app.market_labels import pair_key, pair_label, pair_labels, pair_tooltip
-from stellarbot_app.market_watchlist import terminal_pairs
+from stellarbot_app.market_watchlist import terminal_pairs, exact_pair, pair_text
+from stellarbot_app.workspace_preferences import WorkspacePreferences
 from PySide6 import QtCore, QtWidgets
 from PySide6.QtWidgets import QFrame,QVBoxLayout,QHBoxLayout
 from src.modules.frames.bar_chart import BarChart
@@ -19,7 +20,12 @@ class Charts(QFrame):
         super().__init__(parent)
         self.controller=controller
         self.bot=controller.bot
-        self.chart_type="candle"
+        self.preferences=WorkspacePreferences.from_controller(controller)
+        self._restoring=True
+        self._loading_catalog=False
+        self._applying_preset=False
+        self._preset_mode="desk"
+        self.chart_type=self.preferences.get("chart_type","candle")
         self.available_charts={"bar":BarChart,"candle":DexTradingChart,"heikin-ashi":HeikinAshi,"line":LineChart,"renko":Renko}
         self._evidence={}
         self._pair_labels={}
@@ -89,6 +95,7 @@ class Charts(QFrame):
         self.assets_combobox2.setMinimumContentsLength(8)
         self.chart_type_combobox=QtWidgets.QComboBox()
         self.chart_type_combobox.addItems(["candle","line","bar","renko","heikin-ashi"])
+        self.chart_type_combobox.setCurrentText(self.chart_type)
         self.chart_type_combobox.currentTextChanged.connect(self.update_chart_type)
         toolbar.addWidget(self.assets_combobox1)
         toolbar.addWidget(self.assets_combobox2,1)
@@ -173,17 +180,112 @@ class Charts(QFrame):
         self.notebook.currentChanged.connect(self._active_market)
         self.status_label=label("Select an issuer-qualified market","workspaceStatus")
         layout.addWidget(self.status_label)
+        saved_deck=self.preferences.get("charts")
+        saved_selection=self.preferences.pair("desk_selection")
+        for row in saved_deck or ():
+            pair=exact_pair(*row["pair"])
+            if pair not in self._custom_pairs:
+                self._custom_pairs.append(pair)
+        if saved_selection and saved_selection not in self._custom_pairs:
+            self._custom_pairs.append(saved_selection)
         self.load_assets_from_smartbot()
         self.assets_combobox1.currentIndexChanged.connect(self._load_quotes)
-        self.add_chart()
+        self.assets_combobox2.currentIndexChanged.connect(self._save_selection)
+        if saved_deck is None:
+            self.add_chart()
+        else:
+            for row in saved_deck:
+                self._add_chart(exact_pair(*row["pair"]),row["kind"])
+        active=self.preferences.get("active_chart")
+        if active:
+            for i in range(self.notebook.count()):
+                tab=self.notebook.widget(i)
+                if tab.kind==active["kind"] and list(pair_text(tab.pair))==active["pair"]:
+                    self.notebook.setCurrentIndex(i)
+                    break
+        if saved_selection:
+            self._select_pair(saved_selection)
         self._active_market()
-        self._compact=False
+        self._preset(self.preferences.get("desk_preset","desk"))
+        visibility=self.preferences.get("desk_panels")
+        if visibility:
+            self._restore_panels(visibility)
+        activity=self.preferences.get("activity")
+        if activity:
+            for i in range(self.activity.count()):
+                if self.activity.tabText(i)==activity:
+                    self.activity.setCurrentIndex(i)
+                    break
+        sizes=self.preferences.get("splitter")
+        if sizes:
+            self.splitter.setSizes(sizes)
+        sizes=self.preferences.get("dock")
+        if sizes:
+            self.dock.setSizes(sizes)
+        self.splitter.splitterMoved.connect(self._save_layout)
+        self.dock.splitterMoved.connect(self._save_layout)
+        self._compact=bool(visibility)
+        self._restoring=False
         self._catalog_signature=tuple(pair_key(pair) for pair in self.bot._create_trading_pairs())
         self.catalog_timer=QtCore.QTimer(self)
         self.catalog_timer.timeout.connect(self._refresh_catalog)
         self.catalog_timer.start(3000)
         self._first_reveal=True
         self._schedule_fit()
+
+    def _can_save(self):
+        return (not self._restoring and not self._loading_catalog
+                and self.controller.bot is self.bot
+                and (self.controller.network,self.controller.account_id)==(self.preferences.network,self.preferences.account))
+
+    def _select_pair(self,pair):
+        base,quote=pair
+        for i in range(self.assets_combobox1.count()):
+            if self.assets_combobox1.itemData(i)==base:
+                self.assets_combobox1.setCurrentIndex(i)
+                break
+        for i in range(self.assets_combobox2.count()):
+            if self.assets_combobox2.itemData(i)==quote:
+                self.assets_combobox2.setCurrentIndex(i)
+                break
+
+    def _save_selection(self,*_):
+        if not self._can_save():
+            return
+        a,b=self.assets_combobox1.currentData(),self.assets_combobox2.currentData()
+        if a is not None and b is not None and a!=b:
+            self.preferences.set("desk_selection",list(pair_text((a,b))))
+
+    def _save_charts(self):
+        if not self._can_save():
+            return
+        rows=[{"pair":list(pair_text(self.notebook.widget(i).pair)),"kind":self.notebook.widget(i).kind}
+              for i in range(self.notebook.count())]
+        self.preferences.set("charts",rows)
+        tab=self.notebook.currentWidget()
+        if tab is not None:
+            self.preferences.set("active_chart",{"pair":list(pair_text(tab.pair)),"kind":tab.kind})
+
+    def _panel_list(self):
+        return ((self.markets,self.markets_toggle,"markets"),(self.depth,self.depth_toggle,"depth"),
+                (self.ticket,self.ticket_toggle,"ticket"),(self.activity,self.dock_toggle,"activity"))
+
+    def _restore_panels(self,visibility):
+        for panel,button,name in self._panel_list():
+            panel.setVisible(visibility[name])
+            button.setText(("Hide " if visibility[name] else "Show ")+name)
+        self.notebook.setVisible(visibility["notebook"])
+        self.scroll.setVisible(visibility["scroll"])
+
+    def _save_layout(self,*_):
+        if not self._can_save() or self._applying_preset:
+            return
+        panels={name:not widget.isHidden() for widget,_,name in self._panel_list()}
+        panels.update(notebook=not self.notebook.isHidden(),scroll=not self.scroll.isHidden())
+        self.preferences.set("desk_panels",panels)
+        self.preferences.set("desk_preset",self._preset_mode)
+        self.preferences.set("splitter",self.splitter.sizes())
+        self.preferences.set("dock",self.dock.sizes())
 
     def eventFilter(self,watched,event):
         if hasattr(self,"_fit_pending") and ((watched is self.content and event.type()==QtCore.QEvent.Type.LayoutRequest)
@@ -222,6 +324,7 @@ class Charts(QFrame):
         show=panel.isHidden()
         panel.setVisible(show)
         button.setText(("Hide " if show else "Show ")+name)
+        self._save_layout()
 
     def _show_wallet_assets(self):
         self._preset("activity")
@@ -231,6 +334,8 @@ class Charts(QFrame):
                 return
 
     def _preset(self, mode):
+        self._preset_mode=mode
+        self._applying_preset=True
         focus_activity=mode=="activity"
         self.scroll.setVisible(not focus_activity)
         if focus_activity:
@@ -261,6 +366,8 @@ class Charts(QFrame):
             button.setProperty("dexPreset",mode==name)
             button.style().unpolish(button)
             button.style().polish(button)
+        self._applying_preset=False
+        self._save_layout()
         self._schedule_fit()
 
     def _reveal_desk(self):
@@ -331,6 +438,8 @@ class Charts(QFrame):
         if not self.scroll.isHidden() and self.dock.height()>200:
             activity_height=min(200,max(155,self.dock.height()-360))
             self.dock.setSizes([max(120,self.dock.height()-activity_height),activity_height])
+        if self._can_save():
+            self.preferences.set("activity",self.activity.tabText(index))
 
     def _analysis(self):
         from src.modules.frames.market_intelligence_dialog import MarketIntelligenceDialog
@@ -363,15 +472,8 @@ class Charts(QFrame):
         if pair_key(pair) not in self._pair_labels:
             self._custom_pairs.append(pair)
             self.load_assets_from_smartbot()
-        base,quote=pair
-        for i in range(self.assets_combobox1.count()):
-            if self.assets_combobox1.itemData(i)==base:
-                self.assets_combobox1.setCurrentIndex(i)
-                break
-        for i in range(self.assets_combobox2.count()):
-            if self.assets_combobox2.itemData(i)==quote:
-                self.assets_combobox2.setCurrentIndex(i)
-                break
+        self._select_pair(pair)
+        self._save_selection()
         self._add_chart(pair,"candle")
 
     def _toggle_depth(self):
@@ -380,6 +482,7 @@ class Charts(QFrame):
         self.depth_toggle.setText("Hide depth" if hidden else "Show depth")
         if hidden:
             self.depth._fetch_orderbook()
+        self._save_layout()
 
     def _active_market(self,*_):
         tab=self.notebook.currentWidget()
@@ -391,6 +494,7 @@ class Charts(QFrame):
         self.market_metric.setText(self._pair_labels.get(pair_key(pair),pair_label(pair)) if pair else "Market —")
         self.market_metric.setToolTip(pair_tooltip(pair) if pair else "")
         self._update_metrics()
+        self._save_charts()
 
     def _update_metrics(self):
         tab=self.notebook.currentWidget()
@@ -411,6 +515,7 @@ class Charts(QFrame):
                     +bounds+"Completed candles only")
 
     def load_assets_from_smartbot(self):
+        self._loading_catalog=True
         previous_base=self.assets_combobox1.currentData()
         previous_quote=self.assets_combobox2.currentData()
         self.assets_combobox1.blockSignals(True)
@@ -436,6 +541,8 @@ class Charts(QFrame):
         previous_index=self.assets_combobox2.findData(previous_quote)
         if previous_index>=0:
             self.assets_combobox2.setCurrentIndex(previous_index)
+        self._loading_catalog=False
+        self._save_selection()
 
     def _load_quotes(self,*_):
         self.assets_combobox2.clear()
@@ -496,6 +603,7 @@ class Charts(QFrame):
         self.notebook.addTab(tab,f"{market} · {kind}")
         self.notebook.setTabToolTip(self.notebook.indexOf(tab),pair_tooltip(pair))
         self.notebook.setCurrentWidget(tab)
+        self._save_charts()
         status_message(self.status_label,"Exact-pair chart selected · awaiting or displaying completed candle evidence.","idle")
 
     def _update_evidence(self,key,frame):
@@ -512,6 +620,8 @@ class Charts(QFrame):
 
     def update_chart_type(self,kind=None):
         self.chart_type=kind or self.chart_type_combobox.currentText()
+        if self._can_save():
+            self.preferences.set("chart_type",self.chart_type)
 
     def remove_chart(self):
         self.remove_chart_index(self.notebook.currentIndex())
@@ -526,6 +636,7 @@ class Charts(QFrame):
                 return
         self.notebook.removeTab(i)
         tab.deleteLater()
+        self._save_charts()
 
     def sync_all_charts(self):
         for i in range(self.notebook.count()):
