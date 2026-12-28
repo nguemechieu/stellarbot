@@ -4,7 +4,7 @@ from functools import partial
 from typing import Type
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QTabWidget, QFrame, QMenuBar,
     QMessageBox, QStatusBar, QApplication, QLabel, QHBoxLayout, QListWidget, QListWidgetItem, QPushButton
@@ -70,8 +70,11 @@ class Home(QFrame):
 
     def _init_header(self, layout):
         bar=QFrame(objectName="workspaceHeader")
-        row=QHBoxLayout(bar)
-        row.setContentsMargins(14,8,14,8)
+        rows=QVBoxLayout(bar)
+        rows.setContentsMargins(12,6,12,6)
+        rows.setSpacing(4)
+        row=QHBoxLayout()
+        rows.addLayout(row)
         logo=QLabel()
         logo.setPixmap(brand_icon().pixmap(38,38))
         row.addWidget(logo)
@@ -87,17 +90,56 @@ class Home(QFrame):
         row.addWidget(account_label)
         self.signing_state=label(f"{(self.controller.network or 'disconnected').upper()} · PUBLIC SESSION", "workspaceChip")
         row.addWidget(self.signing_state)
+        row.addWidget(secondary("Refresh", self._refresh_activity))
+        row.addWidget(secondary("Log out", self.controller.logout))
+        controls=QHBoxLayout()
+        rows.addLayout(controls)
+        self.connection_state=label("Awaiting account observation","workspaceChip")
+        self.connection_state.setAccessibleName("Account provider observation")
+        self.portfolio_state=label("Native balance unavailable","workspaceChip")
+        self.portfolio_state.setAccessibleName("Observed native balance")
+        controls.addWidget(self.connection_state)
+        controls.addWidget(self.portfolio_state)
+        controls.addStretch()
         self.enable_trading=secondary("Enable trading",self._enable_trading)
-        row.addWidget(self.enable_trading)
+        controls.addWidget(self.enable_trading)
         self.lock_signing=secondary("Lock signing",self._lock_signing)
-        row.addWidget(self.lock_signing)
+        controls.addWidget(self.lock_signing)
         self.signing_timer=QTimer(self)
         self.signing_timer.timeout.connect(self._update_signing_state)
         self.signing_timer.start(1000)
         self._update_signing_state()
-        row.addWidget(secondary("Refresh", self._refresh_activity))
-        row.addWidget(secondary("Log out", self.controller.logout))
+        self.stop_button=QPushButton("Stop bot")
+        self.stop_button.setProperty("emergency",True)
+        self.stop_button.setToolTip("Request bot stop. Already-submitted orders are not cancelled.")
+        self.stop_button.clicked.connect(self._stop_bot)
+        controls.addWidget(self.stop_button)
+        self._update_observation()
         layout.addWidget(bar)
+
+    def _stop_bot(self):
+        if self.controller.bot is not self.bot:
+            return
+        self.controller.stop_bot()
+        self._update_observation()
+
+    def _update_observation(self):
+        if self.controller.bot is not self.bot:
+            return
+        obs=self.bot.records.get("balances")
+        state=obs.state
+        if self.controller.offline:
+            connection="Offline fixture · no live connection"
+        else:
+            connection={"ready":"Account observed","loading":"Refreshing account",
+                        "unavailable":"Account unavailable"}.get(state,"Awaiting observation")
+        self.connection_state.setText(connection)
+        self.connection_state.setToolTip(obs.description)
+        native=next((r.get("balance") for r in obs.rows if r.get("asset_type")=="native"),None)
+        self.portfolio_state.setText(f"Observed XLM {native}" if state=="ready" and native is not None else "Native balance unavailable")
+        self.portfolio_state.setToolTip("Native asset observation only; not total portfolio value or spendable balance.")
+        if hasattr(self,"stop_button"):
+            self.stop_button.setEnabled(bool(self.bot.running or (self.bot.thread and self.bot.thread.is_alive())))
 
     def _enable_trading(self):
         self.controller.authorize_manual_trading()
@@ -116,6 +158,7 @@ class Home(QFrame):
         self.enable_trading.setVisible(not ready)
         self.enable_trading.setEnabled(bool(self.controller.bot is not None and not self.controller.offline))
         self.lock_signing.setVisible(bool(remaining))
+        self._update_observation()
 
     def _refresh_activity(self):
         if self.controller.bot is not None and not self.controller.offline:
@@ -137,12 +180,16 @@ class Home(QFrame):
             self._add_action(file_menu, "Exit", self.close_application, "application-exit")
 
             tools = self.menu_bar.addMenu("&Tools")
-            self._add_action(tools, "Paper Research", self.controller.open_research)
-            self._add_action(tools, "Soroban Studio", self._open_soroban_studio)
+            self._add_action(tools, "Paper Research", self.controller.open_research).setShortcut(QKeySequence("Ctrl+4"))
+            self._add_action(tools, "Soroban Studio", self._open_soroban_studio).setShortcut(QKeySequence("Ctrl+5"))
             view = self.menu_bar.addMenu("&View")
-            self._add_action(view, "Refresh public records", self._refresh_activity)
+            self._add_action(view, "Refresh public records", self._refresh_activity).setShortcut(QKeySequence("Ctrl+R"))
+            self._add_action(view, "Focus navigation", lambda: self.navigation.setFocus()).setShortcut(QKeySequence("Ctrl+L"))
+            self._add_action(view, "Trading terminal", lambda: self._open_page("DexCharting")).setShortcut(QKeySequence("Ctrl+1"))
+            self._add_action(view, "Portfolio", lambda: self._open_page("Account Assets")).setShortcut(QKeySequence("Ctrl+2"))
+            self._add_action(view, "Automation", lambda: self._open_page("Dashboard")).setShortcut(QKeySequence("Ctrl+3"))
             settings = self.menu_bar.addMenu("&Settings")
-            self._add_action(settings, "Preferences", lambda: self.controller.show_frame("Preferences"))
+            self._add_action(settings, "Preferences", lambda: self.controller.show_frame("Preferences")).setShortcut(QKeySequence("Ctrl+6"))
 
             help_menu = self.menu_bar.addMenu("&Help")
             self._add_action(help_menu, "Help & security", lambda: self.controller.show_frame("Help"))
@@ -197,9 +244,10 @@ class Home(QFrame):
             self.navigation.setMaximumWidth(202)
             self.navigation.setAccessibleName("StellarBot workspace navigation")
             groups = {
-                "ACCOUNT": ["Dashboard","Account Assets","Liquidity Pool"],
-                "MARKETS": ["Market Assets","OrderBook","DexCharting","Analysis","Forex News"],
-                "TRADING": ["Strategies","Risk Management","Offers","History"],
+                "TRADING": ["DexCharting","OrderBook","Market Assets","Offers","History"],
+                "PORTFOLIO": ["Account Assets","Liquidity Pool","Risk Management"],
+                "AUTOMATION": ["Dashboard","Strategies"],
+                "RESEARCH": ["Analysis","Forex News"],
                 "ACTIVITY": ["Transactions","Payments","Effects","Ledger"],
             }
             self.nav_items={}
@@ -216,6 +264,11 @@ class Home(QFrame):
                     self.nav_items[index]=item
             self.navigation.currentItemChanged.connect(self._navigation_changed)
             nav_layout.addWidget(self.navigation,1)
+            nav_layout.addWidget(label("TOOLS","workspaceGroup"))
+            for title, callback in (("Paper research · Ctrl+4",self.controller.open_research),
+                                    ("Soroban Studio · Ctrl+5",self._open_soroban_studio),
+                                    ("Settings · Ctrl+6",lambda: self.controller.show_frame("Preferences"))):
+                nav_layout.addWidget(secondary(title,callback))
             body.addWidget(nav_frame)
             body.addWidget(self.tab_widget,1)
             layout.addLayout(body,1)
@@ -230,6 +283,10 @@ class Home(QFrame):
             self._on_tab_changed(index)
         except Exception as e:
             self._log_error("Error initializing tabs", e)
+
+    def _open_page(self,name):
+        if name in self.tab_frames:
+            self.tab_widget.setCurrentIndex(list(self.tab_frames).index(name))
 
     def _navigation_changed(self, item, _previous):
         if item is None:
@@ -314,13 +371,7 @@ class Home(QFrame):
             self.status_bar = QStatusBar(self)
             self.status_bar.showMessage(f"Welcome to StellarBot · {self.controller.network} · read-only account session")
 
-            timer = QTimer(self)
-            timer.timeout.connect(
-                lambda: self.status_bar.showMessage(
-                    f"{self.controller.network} · public observation · no signing authority"
-                )
-            )
-            timer.start(30000)
+            self.status_bar.showMessage("Account observation is not proof of spendability. Signing authority is shown above.")
 
             layout.addWidget(self.status_bar)
         except Exception as e:

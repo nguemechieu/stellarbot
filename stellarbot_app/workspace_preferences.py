@@ -73,6 +73,8 @@ def _config(v):
 
 
 GLOBAL={
+    "appearance":_enum(("dark","light")),
+    "window_position":lambda v:_numbers(v,2,-32768,32768),
     "window_size":lambda v:_numbers(v,2,580,8192),
     "maximized":_boolean,
 }

@@ -18,10 +18,10 @@ from src.modules.engine.settings_manager import SettingsManager
 from src.modules.engine.smart_bot import SmartBot
 from src.modules.frames import about, help, home, login, preferences
 from src.modules.frames.theme_manager import ThemeManager
-from stellarbot_app.brand import brand_icon, DESKTOP_STYLE
-from src.modules.frames.workspace_ui import WORKSPACE_STYLE
+from stellarbot_app.brand import brand_icon
 from stellarbot_app.public_account import fetch_account
 from stellarbot_app.workspace_preferences import WorkspacePreferences
+from src.modules.frames.desktop_chrome import desktop_style, recover_geometry
 
 
 # ============================================================
@@ -121,18 +121,12 @@ class StellarBot(QMainWindow):
         self.research_config = ResearchConfig()
         self.setWindowTitle("StellarBot")
         self.setWindowIcon(brand_icon())
-        self.setStyleSheet(DESKTOP_STYLE + WORKSPACE_STYLE)
         self.setMinimumSize(860, 580)
-        self.setGeometry(100, 100, 1550, 850)
         self.window_preferences=WorkspacePreferences()
-        saved_size=self.window_preferences.get("window_size")
-        if saved_size:
-            screen=QApplication.primaryScreen()
-            area=screen.availableGeometry() if screen is not None else None
-            w,h=saved_size
-            if area is not None:
-                w,h=min(w,max(860,area.width())),min(h,max(580,area.height()))
-            self.resize(w,h)
+        self.apply_appearance(self.window_preferences.get("appearance","dark"))
+        areas=[screen.availableGeometry() for screen in QApplication.screens()]
+        self.setGeometry(recover_geometry(self.window_preferences.get("window_position"),
+                                          self.window_preferences.get("window_size"), areas))
         if self.window_preferences.get("maximized",False):
             self.setWindowState(QtCore.Qt.WindowState.WindowMaximized)
 
@@ -473,6 +467,12 @@ class StellarBot(QMainWindow):
     # ============================================================
     # Error & Exit
     # ============================================================
+    def apply_appearance(self, appearance):
+        if appearance not in ("dark","light"):
+            return False
+        self.setStyleSheet(desktop_style(appearance))
+        return self.window_preferences.set("appearance",appearance)
+
     def show_error(self, msg: str):
         self.logger.error(msg)
         QtCore.QTimer.singleShot(0, lambda: QMessageBox.critical(self, "Error", msg))
@@ -482,6 +482,7 @@ class StellarBot(QMainWindow):
         self._closing = True
         geometry=self.normalGeometry() if self.isMaximized() else self.geometry()
         self.window_preferences.set("window_size",[geometry.width(),geometry.height()])
+        self.window_preferences.set("window_position",[geometry.x(),geometry.y()])
         self.window_preferences.set("maximized",self.isMaximized())
         self.logger.info("Shutting down StellarBot...")
         try:
