@@ -1,18 +1,17 @@
-name: Docker Image CI
-
+name: Docker RC smoke
 on:
   push:
-    branches: [ "master" ]
+    branches: [master, dev]
   pull_request:
-    branches: [ "master" ]
-
+    branches: [master, dev]
+permissions:
+  contents: read
 jobs:
-
-  build:
-
+  smoke:
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v3
-    - name: Build the Docker image
-      run: docker build . --file Dockerfile --tag my-image-name:$(date +%s)
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --tag stellarbot:ci .
+      - run: docker run --rm --network none stellarbot:ci

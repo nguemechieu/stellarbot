@@ -119,77 +119,19 @@ class Transactions(QFrame):
     # 💰 Simulated Actions
     # ------------------------------------------------------------------
     def deposit_asset(self):
-        amount = self.amount_entry.text().strip()
-        asset = self.asset_choice.currentText()
-        if not amount:
-            return self._show_error("Please enter an amount.")
-        self._show_info(f"💰 Simulated deposit of {amount} {asset} complete.")
+        raise RuntimeError("Transfers are disabled in this release candidate.")
 
     def withdraw_asset(self):
-        amount = self.amount_entry.text().strip()
-        asset = self.asset_choice.currentText()
-        if not amount:
-            return self._show_error("Please enter an amount.")
-        self._show_info(f"🏦 Simulated withdrawal of {amount} {asset} complete.")
+        raise RuntimeError("Transfers are disabled in this release candidate.")
 
     # ------------------------------------------------------------------
     # 🔗 Submit Transaction
     # ------------------------------------------------------------------
     def submit_transaction(self):
-        """Start threaded payment submission."""
-        dest = self.destination_entry.text().strip()
-        amount = self.amount_entry.text().strip()
-        asset_code = self.asset_choice.currentText().strip()
-
-        if not dest.startswith("G"):
-            return self._show_error("Invalid destination address (must start with G...).")
-        if not amount or float(amount) <= 0:
-            return self._show_error("Amount must be greater than zero.")
-
-        self._show_info(f"🚀 Sending {amount} {asset_code} to {dest}...")
-
-        thread = threading.Thread(target=self._send_payment_thread, args=(dest, amount, asset_code), daemon=True)
-        thread.start()
+        raise RuntimeError("Transfers are disabled in this release candidate.")
 
     def _send_payment_thread(self, dest, amount, asset_code):
-        """Execute Stellar payment operation in background."""
-        try:
-            if not self.bot or not self.keypair:
-                raise ValueError("Bot or keypair not initialized.")
-
-            account = self.bot.server.load_account(self.keypair.public_key)
-            asset = Asset.native() if asset_code == "XLM" else Asset(asset_code, self.keypair.public_key)
-
-            tx = (
-                TransactionBuilder(
-                    source_account=account,
-                    network_passphrase=Network.PUBLIC_NETWORK_PASSPHRASE,
-                    base_fee=100
-                )
-                .append_payment_op(destination=dest, asset=asset, amount=str(amount))
-                .set_timeout(30)
-                .build()
-            )
-            tx.sign(self.keypair)
-            resp = self.bot.server.submit_transaction(tx)
-            tx_hash = resp.get("hash", "unknown")
-
-            QtCore.QMetaObject.invokeMethod(
-                self, "_show_success", QtCore.Qt.QueuedConnection,
-                QtCore.Q_ARG(str, f"✅ Transaction successful! Hash: {tx_hash}")
-            )
-            self.fetch_transaction_history()
-
-        except stellar_exceptions.BaseHorizonError as e:
-            QtCore.QMetaObject.invokeMethod(
-                self, "_show_error", QtCore.Qt.QueuedConnection,
-                QtCore.Q_ARG(str, f"❌ Horizon Error: {e}")
-            )
-        except Exception as e:
-            QtCore.QMetaObject.invokeMethod(
-                self, "_show_error", QtCore.Qt.QueuedConnection,
-                QtCore.Q_ARG(str, f"❌ Transaction failed: {e}")
-            )
+        raise RuntimeError("Transfers are disabled in this release candidate.")
 
     # ------------------------------------------------------------------
     # 🧾 Transaction History

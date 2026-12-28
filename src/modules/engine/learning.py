@@ -1,6 +1,10 @@
 import os
 import numpy as np
 import pickle
+
+
+def _load_legacy_model():
+    raise RuntimeError("Legacy pickle loading is disabled pending safe model provenance.")
 import datetime
 import pandas as pd
 from sklearn.model_selection import train_test_split
@@ -120,7 +124,7 @@ class Learning(object):
 
 
 
-        model=pickle.load(open('model.pkl', 'rb'))
+        model=_load_legacy_model()
 
 
         fib_levels = {
@@ -209,7 +213,7 @@ class Learning(object):
             pickle.dump(model, open('model.pkl', 'wb'))
             print('Model trained successfully.')
             return 0
-        model = pickle.load(open('model.pkl', 'rb'))
+        model = _load_legacy_model()
         y_pred = model.predict(new_features)
         accuracy = accuracy_score(y, y_pred)
         print(f'Model Accuracy: {accuracy}')

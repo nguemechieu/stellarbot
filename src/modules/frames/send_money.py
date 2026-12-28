@@ -74,35 +74,7 @@ class SendMoney(QFrame):
         self.setLayout(self.layout)
 
     def send_money(self):
-        """Handle the sent money functionality."""
-        recipient = self.recipient_input.text().strip()
-        amount = self.amount_input.text().strip()
-
-        if not recipient or not amount:
-            QMessageBox.warning(self, "Input Error", "Please enter both Recipient ID and Amount.")
-            return
-
-        try:
-            amount = float(amount)
-            if amount <= 0:
-                raise ValueError("Amount must be positive.")
-        except ValueError as e:
-            QMessageBox.warning(self, "Input Error", f"Invalid amount: {e}")
-            return
-
-        if self.controller:
-            try:
-                success = self.controller.bot.send_money(recipient, amount)
-                if success:
-                    QMessageBox.information(self, "Success", f"Successfully sent {amount} to {recipient}.")
-                    self.recipient_input.clear()
-                    self.amount_input.clear()
-                else:
-                    QMessageBox.warning(self, "Error", "Failed to send money. Please try again.")
-            except Exception as e:
-                QMessageBox.critical(self, "Error", f"An unexpected error occurred: {e}")
-        else:
-            QMessageBox.warning(self, "Controller Error", "Controller is not available.")
+        raise RuntimeError("Legacy outbound operation is disabled pending independent review.")
 
     def refresh_user_id(self):
         """Refresh the displayed user ID."""
