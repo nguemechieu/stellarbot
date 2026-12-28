@@ -7,6 +7,14 @@
 !stellarbot.py
 !stellarbot_app/
 !stellarbot_app/**
+# Include only the restored Python frame and engine modules, not local data.
+!src/
+src/**
+!src/modules/
+!src/modules/frames/
+!src/modules/frames/*.py
+!src/modules/engine/
+!src/modules/engine/*.py
 !test/
 !test/**
 **/__pycache__
@@ -15,3 +23,4 @@
 **/*.db
 **/*.pkl
 **/*.csv
+
