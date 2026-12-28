@@ -14,7 +14,15 @@ without sending or replaying a transaction. It verifies the selected network,
 exact transaction hash, source account, successful flag, ledger number and
 reviewed expiry; fee and operation count are shown only when present. A 404
 before the reviewed expiry is awaiting ledger evidence, not a failure. The
-existing retention-aware expiry reconciliation is used after expiry.
+existing retention-aware expiry reconciliation is used after expiry. The hash is
+queried again after confirming retained ledger coverage beyond the expiry. This
+prevents a stale 404 from clearing the journal when Horizon catches up; if a
+receipt appears or the follow-up lookup fails, the next read-only observation
+must resolve the outstanding transaction.
+Mandatory read-only account/network/ledger observations may retry a transport
+failure once within the existing 25-second observation budget. Rate limits,
+TLS failures, malformed responses, exact-hash lookups and submitted envelopes
+are not retried by this policy.
 Provider failure, mismatched identity, malformed response or uncertain absence
 never unlocks the pending journal. The exact terminal observation is synced
 locally before the pending hash is released, and a terminal reviewed hash
