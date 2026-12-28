@@ -31,6 +31,7 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Strategy backtesting | Available; deterministic MACD/RSI funded-spot simulation |
 | Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
 | Desktop research workspace | Available; input validation, cancellable runs, equity and drawdown charts, fill history and JSON export |
+| DEX market watchlist and cross-asset pairs | Read-only top-of-book, exact-market pinning, quote spread screen and manual market selection including issued/issued pairs; [guide](docs/MARKET_WATCHLIST.md) |
 | Manual DEX limit offers | Prepare buy/sell, amend and cancel unsigned XDR; external signing, explicit submission and transaction reconciliation. [Guide](docs/DEX_ORDERS.md) |
 | Market execution and automated live strategies | Development roadmap; not yet enabled |
 
