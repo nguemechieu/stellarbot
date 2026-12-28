@@ -26,8 +26,15 @@ class Offers(RecordPanel):
         row=QHBoxLayout()
         row.addWidget(secondary("Amend selected…",lambda:self._manage("amend")))
         row.addWidget(secondary("Cancel selected…",lambda:self._manage("cancel")))
+        row.addWidget(secondary("Execution monitor",self._open_monitor))
         row.addStretch()
         self.layout_body.insertLayout(2,row)
+
+    def _open_monitor(self):
+        from src.modules.frames.execution_monitor_dialog import ExecutionMonitorDialog
+        dialog=ExecutionMonitorDialog(self,self.controller)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _manage(self,kind):
         if self.controller.bot is not self.bot or getattr(self.controller,"offline",False):
@@ -45,3 +52,4 @@ class Offers(RecordPanel):
 
     def _show_offer_details(self,*_args):
         self.show_details()
+

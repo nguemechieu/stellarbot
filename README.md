@@ -32,7 +32,12 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
 | Desktop research workspace | Available; input validation, cancellable runs, equity and drawdown charts, fill history and JSON export |
 | DEX market watchlist and cross-asset pairs | Read-only top-of-book, exact-market pinning, quote spread screen and manual market selection including issued/issued pairs; [guide](docs/MARKET_WATCHLIST.md) |
+| Technical analysis and market structure | Completed-candle indicators, causal confirmed swings and recent observed trade flow; [guide](docs/market-intelligence.md) |
+| Market alerts and selected-market streaming | Exact midpoint/spread crossings, bounded Horizon SSE when verified and explicit polling fallback; [guide](docs/MARKET_ALERTS_STREAMING.md) |
+| Portfolio exposure and risk | Exact-asset marks, LP underlying estimates, concentration, pricing coverage and illustrative stress, without treating unavailable balances as zero; [guide](docs/PORTFOLIO_RISK.md) |
+| Financial news | Existing provider-sourced headline workspace, with source links and explicit unavailable state |
 | Manual DEX limit offers | Prepare buy/sell, amend and cancel unsigned XDR; external signing, explicit submission and transaction reconciliation. [Guide](docs/DEX_ORDERS.md) |
+| Execution monitoring | Account/network-scoped pending ledger evidence, bounded read-only monitoring and persistent terminal history; [guide](docs/EXECUTION_MONITOR.md) |
 | Market execution and automated live strategies | Development roadmap; not yet enabled |
 
 ### Verified evidence
@@ -178,5 +183,6 @@ Report ordinary bugs through [GitHub Issues](https://github.com/nguemechieu/stel
 ## License
 
 [Apache License 2.0](LICENSE). StellarBot is an independent application; it is not an official Stellar Development Foundation product.
+
 
 
