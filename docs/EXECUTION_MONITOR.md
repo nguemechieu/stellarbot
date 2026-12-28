@@ -19,6 +19,10 @@ queried again after confirming retained ledger coverage beyond the expiry. This
 prevents a stale 404 from clearing the journal when Horizon catches up; if a
 receipt appears or the follow-up lookup fails, the next read-only observation
 must resolve the outstanding transaction.
+Mandatory read-only account/network/ledger observations may retry a transport
+failure once within the existing 25-second observation budget. Rate limits,
+TLS failures, malformed responses, exact-hash lookups and submitted envelopes
+are not retried by this policy.
 Provider failure, mismatched identity, malformed response or uncertain absence
 never unlocks the pending journal. The exact terminal observation is synced
 locally before the pending hash is released, and a terminal reviewed hash

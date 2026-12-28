@@ -62,37 +62,59 @@ def parse_asset(value):
     return asset(*value.split(":"))
 
 
-def _response(method, network, path, *, getter, poster=None, params=None, data=None):
+def _response(method, network, path, *, getter, poster=None, params=None, data=None,
+              retry_observation=False):
     if network not in HORIZON:
         raise WalletOperationError("Unsupported network.")
-    try:
-        fn = getter if method == "GET" else poster
-        kwargs = {"timeout": (5,15), "allow_redirects": False, "stream": True}
-        if method == "GET":
-            kwargs["params"] = params
-        else:
-            kwargs["data"] = data
-        deadline=monotonic()+25
-        with fn(HORIZON[network]+path, **kwargs) as response:
-            raw = bytearray()
-            for piece in response.iter_content(16384):
-                if len(raw)+len(piece)>MAX_BODY or monotonic()>deadline:
-                    raise WalletOperationError("Provider response too large.")
-                raw.extend(piece)
-            if response.status_code != 200:
-                return response.status_code, {}
-            value = json.loads(raw)
-            if not isinstance(value,dict):
-                raise WalletOperationError("Invalid provider response.")
-            return response.status_code,value
-    except WalletOperationError:
-        raise
-    except (requests.RequestException, ValueError, TypeError, OSError):
-        raise WalletOperationError("Provider request unavailable.") from None
+    # Only mandatory, idempotent observation GETs may retry a transient
+    # transport failure. Submission and exact-hash reconciliation stay
+    # one-shot. Never retry a rate limit, TLS failure, or malformed body.
+    attempts=2 if method=="GET" and retry_observation else 1
+    deadline=monotonic()+25
+    for attempt in range(attempts):
+        remaining=deadline-monotonic()
+        if remaining<=0:
+            break
+        budget=min(12,remaining) if attempts==2 and attempt==0 else remaining
+        connect=min(5,budget/3)
+        read=min(15,budget-connect)
+        try:
+            fn = getter if method == "GET" else poster
+            kwargs = {"timeout": (connect,read), "allow_redirects": False, "stream": True}
+            if method == "GET":
+                kwargs["params"] = params
+            else:
+                kwargs["data"] = data
+            with fn(HORIZON[network]+path, **kwargs) as response:
+                raw = bytearray()
+                for piece in response.iter_content(16384):
+                    if len(raw)+len(piece)>MAX_BODY:
+                        raise WalletOperationError("Provider response too large.")
+                    if monotonic()>deadline:
+                        raise WalletOperationError("Provider observation deadline exceeded.")
+                    raw.extend(piece)
+                if monotonic()>deadline:
+                    raise WalletOperationError("Provider observation deadline exceeded.")
+                if response.status_code != 200:
+                    return response.status_code, {}
+                value = json.loads(raw)
+                if not isinstance(value,dict):
+                    raise WalletOperationError("Invalid provider response.")
+                return response.status_code,value
+        except WalletOperationError:
+            raise
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            if (attempt+1<attempts and not isinstance(exc,requests.exceptions.SSLError)
+                    and monotonic()<deadline):
+                continue
+            raise WalletOperationError("Provider request unavailable.") from None
+        except (requests.RequestException, ValueError, TypeError, OSError):
+            raise WalletOperationError("Provider request unavailable.") from None
+    raise WalletOperationError("Provider request unavailable.")
 
 
 def _get(network,path,getter,params=None):
-    status, data = _response("GET",network,path,getter=getter,params=params)
+    status, data = _response("GET",network,path,getter=getter,params=params,retry_observation=True)
     if status != 200:
         raise WalletOperationError("Required Horizon observation unavailable.")
     return data
