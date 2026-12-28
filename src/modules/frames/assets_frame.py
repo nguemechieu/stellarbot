@@ -1,5 +1,5 @@
 """Original Account Assets frame, using shared account-scoped records."""
-from src.modules.frames.workspace_ui import RecordPanel, asset_identity
+from src.modules.frames.workspace_ui import RecordPanel, asset_identity, secondary
 
 
 class AssetsFrame(RecordPanel):
@@ -15,6 +15,13 @@ class AssetsFrame(RecordPanel):
                 ("Buy liabilities", lambda r:r.get("buying_liabilities")),
             ])
         self.placeholder = self.status_label
+        self.layout_body.insertWidget(2,secondary("Add trustline…",self._add_trustline))
+
+    def _add_trustline(self):
+        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
+        dialog=WalletOperationDialog(self,self.controller,"trust")
+        dialog.exec()
+        dialog.deleteLater()
 
     def _show_asset_details(self, *_args):
         self.show_details()

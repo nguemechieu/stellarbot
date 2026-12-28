@@ -13,9 +13,7 @@ class MarketAssetsFrame(RecordPanel):
                 ("Accounts", lambda r:r.get("num_accounts")),
                 ("Trusted by account", self._trusted),
             ])
-        self.trust_button = secondary("Trust / untrust review", self._review_trust)
-        self.trust_button.setEnabled(False)
-        self.table.itemSelectionChanged.connect(lambda: self.trust_button.setEnabled(self.selected_record() is not None))
+        self.trust_button = secondary("Add trustline…", self._review_trust)
         self.layout_body.insertWidget(2, self.trust_button)
 
     def _trusted(self, asset):
@@ -27,11 +25,17 @@ class MarketAssetsFrame(RecordPanel):
 
     def _review_trust(self):
         record = self.selected_record()
-        if record is not None:
-            self._toggle_trustline(record.get("asset_code"), record.get("asset_issuer"), self._trusted(record))
+        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
+        dialog=WalletOperationDialog(self,self.controller,"trust",code=(record or {}).get("asset_code",""),issuer=(record or {}).get("asset_issuer",""))
+        dialog.exec()
+        dialog.deleteLater()
+        self.load_trusted_assets()
 
     def _toggle_trustline(self, code, issuer, trusted):
-        status_message(self.status_label, f"Review {code}:{issuer} · current trustline: {trusted}. Wallet authorization required before a change; no transaction submitted.", "unavailable")
+        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
+        dialog=WalletOperationDialog(self,self.controller,"trust",code=code or "",issuer=issuer or "")
+        dialog.exec()
+        dialog.deleteLater()
 
     def load_trusted_assets(self):
         self._last = None

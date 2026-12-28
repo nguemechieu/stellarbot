@@ -1,6 +1,6 @@
 """Original Liquidity Pool view, joined only to verified account pool shares."""
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
-from src.modules.frames.workspace_ui import RecordPanel
+from src.modules.frames.workspace_ui import RecordPanel, secondary
 
 
 def reserve(pool, index):
@@ -32,3 +32,10 @@ class LiquidityPool(RecordPanel):
                 ("Est. my reserve B",lambda r:proportional(r,1)),
                 ("Fee (bps)",lambda r:r.get("fee_bp")),
             ])
+        self.layout_body.insertWidget(2,secondary("Create / add liquidity…",self._create_pool))
+
+    def _create_pool(self):
+        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
+        dialog=WalletOperationDialog(self,self.controller,"pool")
+        dialog.exec()
+        dialog.deleteLater()
