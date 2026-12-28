@@ -208,3 +208,22 @@ def test_pending_recovery_is_read_only_and_available_without_key(monkeypatch,tmp
 def test_insufficient_xlm_preflight_explains_spendable_amount_and_reserve():
     with pytest.raises(WalletOperationError,match="spendable after fees and reserves"):
         prepare_limit("testnet",ACCOUNT,"sell","XLM",TOKEN,"1","0.2",getter=provider(xlm="2.1"))
+
+
+def test_standalone_ticket_uses_shared_style_and_closes_before_reconnect(monkeypatch):
+    app=QApplication.instance() or QApplication([])
+    events=[]
+    ctl=SimpleNamespace(network="mainnet",account_id=ACCOUNT,signing_session=None,bot=object(),offline=False,
+                        logout=lambda:events.append("logout"))
+    outer=QDialog()
+    outer.finished.connect(lambda *_:events.append("closed"))
+    ticket=panels.OrderTicket(outer,ctl,ctl.bot)
+    assert "#dexBuySide:checked" in ticket.styleSheet()
+    assert "#dexSellSide:checked" in ticket.styleSheet()
+    assert 'background:#111820' in ticket.styleSheet()
+    monkeypatch.setattr(QMessageBox,"question",lambda *_:QMessageBox.StandardButton.Yes)
+    outer.show()
+    ticket.reconnect.click()
+    pump(app,lambda:events==["closed","logout"])
+    assert not outer.isVisible()
+    outer.close()
