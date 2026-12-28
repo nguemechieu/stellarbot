@@ -19,7 +19,30 @@ with tempfile.TemporaryDirectory() as temp:
     env = path / "installed"
     venv.EnvBuilder(with_pip=True).create(env)
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    subprocess.run([str(python), "-m", "pip", "install", "--upgrade", "pip", "setuptools>=84.1,<90"], check=True, cwd=path)
     subprocess.run([str(python), "-m", "pip", "install", str(wheel)], check=True, cwd=path)
     subprocess.run([str(python), "-m", "stellarbot", "--version"], check=True, cwd=path)
     subprocess.run([str(python), "-m", "stellarbot", "--smoke-test"], check=True, cwd=path,
                    env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+    # Exercise the installed offline research command outside the source tree.
+    import json
+    from stellar_sdk import Keypair
+
+    issuer = Keypair.from_raw_ed25519_public_key(bytes([2]) * 32).public_key
+    dataset = path / "synthetic-candles.json"
+    dataset.write_text(json.dumps({
+        "network": "testnet", "base": {"code": "XLM", "issuer": None},
+        "quote": {"code": "TEST", "issuer": issuer}, "interval_seconds": 60,
+        "source": "synthetic installed-wheel regression fixture",
+        "candles": [{"open_time": i * 60, "open": "2", "high": "2",
+                     "low": "2", "close": "2", "volume": "100"} for i in range(40)],
+    }), encoding="utf-8")
+    result = subprocess.run(
+        [str(python), "-m", "stellarbot", "research", "--dataset", str(dataset),
+         "--as-of", "2400"], check=True, cwd=path, text=True, capture_output=True,
+    )
+    report = json.loads(result.stdout)
+    assert report["mode"] == "offline_paper_research"
+    assert report["status"] == "no_trades"
+    assert report["simulated_fill_count"] == 0
+    print("Installed-wheel offline research smoke passed.")

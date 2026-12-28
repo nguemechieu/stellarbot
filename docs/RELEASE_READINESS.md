@@ -7,7 +7,8 @@
 | Balances and trustline state | Issuer / pool-aware decimal validation; not spendability evidence |
 | Legacy automation, manual transfers and trustline changes | Blocked; not safe to release |
 | Wallet creation / signing / recovery | Blocked pending independent security design and Testnet proof |
-| Existing indicators and research tools | Preserved source, not shipped in this candidate; require chronological validation and paper-engine integration |
+| Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
+| Other existing indicators and research tools | Preserved legacy source; not shipped until individually validated |
 | Packaging and deployment | Wheel and source distribution; CI Linux and Windows matrix, Docker offscreen smoke. No publish or deploy |
 | Credentials | Potential historical exposure. Rotation and history review required by owner |
 | Third-party news / Telegram | No default keys; legacy outbound actions disabled. Reauthorization and consent needed |

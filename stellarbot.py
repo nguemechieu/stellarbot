@@ -5,10 +5,13 @@ from importlib.metadata import PackageNotFoundError, version
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="StellarBot read-only release candidate")
+    parser = argparse.ArgumentParser(description="StellarBot read-only release candidate; use stellarbot research --help for offline research")
     parser.add_argument("--version", action="store_true", help="show installed version")
     parser.add_argument("--smoke-test", action="store_true", help="open and close GUI without network")
-    args = parser.parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments and arguments[0] == "research":
+        return research_main(arguments[1:])
+    args = parser.parse_args(arguments)
     if args.version:
         try:
             print(version("stellarbot"))
@@ -26,6 +29,26 @@ def main(argv=None):
         QTimer.singleShot(100, window.close)
         QTimer.singleShot(120, app.quit)
     return app.exec()
+
+
+
+def research_main(argv):
+    import json
+    from stellarbot_app.research import ResearchConfig, ResearchError, read_dataset, run_research
+
+    parser = argparse.ArgumentParser(description="Offline funded-spot paper research; no orders")
+    parser.add_argument("--dataset", required=True, help="local issuer-qualified candle JSON")
+    parser.add_argument("--as-of", type=int, required=True, help="Unix timestamp seconds")
+    for name, value in ResearchConfig().__dict__.items():
+        parser.add_argument("--" + name.replace("_", "-"), default=value)
+    args = parser.parse_args(argv)
+    try:
+        config = ResearchConfig(**{name: getattr(args, name) for name in ResearchConfig().__dict__})
+        result = run_research(read_dataset(args.dataset), args.as_of, config)
+    except ResearchError as exc:
+        parser.exit(2, f"Research rejected: {exc}\n")
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return 0
 
 
 if __name__ == "__main__":
