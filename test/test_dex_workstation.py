@@ -135,8 +135,27 @@ def test_compact_terminal_preserves_ticket_and_chart(modern):
     window.show()
     view.resize(1000,660)
     app.processEvents()
-    assert view.scroll.verticalScrollBar().maximum()>0
-    assert view.ticket.review.height()>=view.ticket.review.minimumSizeHint().height()
+    def controls_fit():
+        return (view.scroll.verticalScrollBar().maximum()>0
+                and all(control.height()>=control.minimumSizeHint().height()
+                        and control.height()>=control.minimumHeight()
+                        for control in (view.ticket.buy,view.ticket.sell,view.ticket.quantity,view.ticket.price,view.ticket.review))
+                and view.ticket.rect().contains(view.ticket.review.geometry()))
+    pump(app,controls_fit)
+    # Exercise more demanding native font metrics and ensure the review action
+    # remains visible and fully reachable rather than merely making a test pass.
+    font=view.ticket.review.font()
+    font.setPointSize(max(font.pointSize(),19))
+    view.ticket.review.setFont(font)
+    view.ticket.set_side("sell")
+    window.resize(960,620)
+    view.resize(700,500)
+    pump(app,controls_fit)
+    view.scroll.ensureWidgetVisible(view.ticket.review)
+    pump(app,lambda: view.scroll.viewport().rect().contains(
+        view.ticket.review.geometry().translated(view.ticket.mapTo(view.scroll.viewport(),view.ticket.rect().topLeft()))))
+    assert view.ticket.review.text()=="Review limit sell…"
+    assert not view.ticket.review.isEnabled()  # offline remains fail-closed
     assert not view.ticket.isHidden()
     assert not view.notebook.isHidden()
     view.ticket_toggle.click()

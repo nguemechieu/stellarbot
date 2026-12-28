@@ -127,6 +127,8 @@ class Charts(QFrame):
         self.dock=QtWidgets.QSplitter(QtCore.Qt.Orientation.Vertical)
         self.dock.addWidget(self.splitter)
         self.dock.addWidget(self.activity)
+        self.dock.setCollapsible(0,False)
+        self.dock.setCollapsible(1,False)
         self.dock.setStretchFactor(0,3)
         self.dock.setStretchFactor(1,1)
         self.dock.setSizes([640,240])
@@ -157,8 +159,11 @@ class Charts(QFrame):
 
     def _fit_content(self):
         self._fit_pending=False
+        self.ticket.protect_controls()
+        self.ticket.layout().activate()
         self.content.layout().activate()
-        size=self.scroll.viewport().size().expandedTo(self.content.minimumSizeHint())
+        size=(self.scroll.viewport().size().expandedTo(self.content.minimumSizeHint())
+              .expandedTo(self.content.minimumSize()))
         if self.content.size()!=size:
             self.content.resize(size)
 
