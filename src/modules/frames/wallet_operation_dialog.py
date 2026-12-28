@@ -16,9 +16,10 @@ from PySide6.QtWidgets import (
 from src.modules.frames.workspace_ui import LatestQuery
 from stellarbot_app.execution_monitor import ExecutionEvidence, observe_execution, restore_evidence, validate_identity
 from stellarbot_app.dex_orders import prepare_limit, prepare_amend, prepare_cancel, verify_limit_intent
+from stellarbot_app.dex_market import MarketIntent, prepare_market
 from src.modules.engine.session_signing import verify_local_submission
 from stellarbot_app.wallet_operations import (
-    WalletOperationError, prepare_pool, prepare_trustline, prepare_withdraw,
+    WalletOperationError, amount, prepare_pool, prepare_trustline, prepare_withdraw,
     prepare_remove_trustline, prepare_remove_pool_trustline, reconcile, submit_signed, validate_signed,
 )
 
@@ -83,7 +84,7 @@ class PendingOperationJournal:
         raw=self.settings.value("intent_history/"+"/".join(key)+"/"+tx_hash,"")
         try:
             value=json.loads(raw)
-            if value.get("intent") in ("EXPORTED_UNSIGNED","SUBMISSION_REQUESTED","CHECK_ONLY") and value.get("kind") in ("trust","pool","withdraw","remove","remove_pool","buy","sell","amend","cancel","bot_buy","bot_sell","unknown"):
+            if value.get("intent") in ("EXPORTED_UNSIGNED","SUBMISSION_REQUESTED","CHECK_ONLY") and value.get("kind") in ("trust","pool","withdraw","remove","remove_pool","buy","sell","market_buy","market_sell","amend","cancel","bot_buy","bot_sell","unknown"):
                 return value
         except (ValueError,TypeError,AttributeError):
             pass
@@ -102,7 +103,7 @@ class PendingOperationJournal:
         if self.intent(key)=="SUBMISSION_REQUESTED" or (self.intent(key)=="EXPORTED_UNSIGNED" and intent=="CHECK_ONLY"):
             return
         digest,_=self[key]
-        kind=kind if kind in ("trust","pool","withdraw","remove","remove_pool","buy","sell","amend","cancel") else "unknown"
+        kind=kind if kind in ("trust","pool","withdraw","remove","remove_pool","buy","sell","market_buy","market_sell","amend","cancel","bot_buy","bot_sell") else "unknown"
         self.settings.setValue(self._intent_name(key),intent)
         self.settings.setValue("intent_history/"+"/".join(key)+"/"+digest,json.dumps({"intent":intent,"kind":kind}))
         self._sync()
@@ -184,7 +185,7 @@ class PendingOperationJournal:
     def reserve_direct_order(self,key,prepared,kind):
         """Atomically claim an order before dispatch, including the same hash."""
         with self._write_lock():
-            if kind not in ("buy","sell") or (prepared.network,prepared.account)!=key:
+            if kind not in ("buy","sell","market_buy","market_sell") or (prepared.network,prepared.account)!=key:
                 raise WalletOperationError("Invalid order scope.")
             if key in self:
                 raise WalletOperationError("An operation is already pending. Check its ledger status first.")
@@ -241,14 +242,18 @@ class PendingOperationJournal:
 
 
 class WalletOperationDialog(QDialog):
-    def __init__(self, parent, controller, kind, *, code="", issuer="", pool_id="", first="XLM", second="", selected_offer=None, quantity="", limit_price="", auto_place=False):
+    def __init__(self, parent, controller, kind, *, code="", issuer="", pool_id="", first="XLM", second="", selected_offer=None, quantity="", limit_price="", auto_place=False, market_order=None):
         super().__init__(parent)
         self.controller, self.kind = controller, kind
         self.direct_order=kind in ("buy","sell")
+        self.market_order=market_order
+        if market_order is not None and (not self.direct_order or not isinstance(market_order,MarketIntent)):
+            raise WalletOperationError("Invalid manual market intent.")
+        self.order_type="market" if market_order is not None else "limit"
         self._direct_signer=None
         self._direct_terms=None
         if auto_place and not self.direct_order:
-            raise WalletOperationError("Automatic placement is only supported for explicit limit-order clicks.")
+            raise WalletOperationError("Automatic placement is only supported for explicit order clicks.")
         self.selected_offer=selected_offer
         self.network, self.account = controller.network, controller.account_id
         self.bot = controller.bot
@@ -263,7 +268,7 @@ class WalletOperationDialog(QDialog):
         self.setWindowTitle({"trust":"Add trustline","pool":"Create / add liquidity",
                              "withdraw":"Withdraw liquidity","remove":"Remove unused trustline",
                              "remove_pool":"Remove empty pool-share trustline",
-                             "buy":"Limit buy", "sell":"Limit sell", "amend":"Amend offer", "cancel":"Cancel offer"}[kind])
+                             "buy":f"{self.order_type.title()} buy", "sell":f"{self.order_type.title()} sell", "amend":"Amend offer", "cancel":"Cancel offer"}[kind])
         self.resize(820,720)
         layout=QVBoxLayout(self)
         heading=QLabel(f"{self.network.upper()} · {self.account}")
@@ -271,6 +276,8 @@ class WalletOperationDialog(QDialog):
         heading.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(heading)
         notice=QLabel(
+            "Execute a price-bounded atomic market conversion with your active signing session. No resting offer."
+            if self.market_order is not None else
             "Place this price-bounded limit order using your active signing session. "
             "It may fill immediately, partially, or remain open. Open offers can fill after logout."
             if self.direct_order else
@@ -302,15 +309,20 @@ class WalletOperationDialog(QDialog):
             "amend": (("quantity","New remaining selling quantity",""),("price","Buying units per selling unit","")),
             "cancel": (),
         }[kind]
+        if self.market_order is not None:
+            # The clicked ticket is immutable; no silent requote or editing the order here.
+            entries=tuple((k,("Observed price (quote/base)" if k=="price" else n),
+                           f"{market_order.price.ratio[0]}/{market_order.price.ratio[1]}" if k=="price" else v)
+                          for k,n,v in entries)
         for key,name,value in entries:
             self.fields[key]=QLineEdit(value)
             if key in ("minimum_a","minimum_b"):
                 self.fields[key].setToolTip(first if key=="minimum_a" else second)
-            if kind in ("buy","sell") and key in ("first","second"):
+            if self.market_order is not None or (kind in ("buy","sell") and key in ("first","second")):
                 self.fields[key].setReadOnly(True)
             form.addRow(name,self.fields[key])
         layout.addLayout(form)
-        self.prepare=QPushButton(f"Place limit {kind}" if self.direct_order else "Prepare unsigned transaction")
+        self.prepare=QPushButton(f"Place {self.order_type} {kind}" if self.direct_order else "Prepare unsigned transaction")
         self.prepare.clicked.connect(self._prepare)
         layout.addWidget(self.prepare)
         self.summary=QPlainTextEdit()
@@ -443,6 +455,21 @@ class WalletOperationDialog(QDialog):
             self.status.setText(str(exc))
             return
         values={k:v.text().strip() for k,v in self.fields.items()}
+        if self.market_order is not None:
+            q=self.market_order.price
+            try:
+                self.market_order.validate()
+                if (q.network,q.account)!=self.key or (q.side,q.base,q.quote)!=(self.kind,values["first"],values["second"]) or self.market_order.quantity!=amount(values["quantity"]):
+                    raise WalletOperationError("Market order does not match the clicked ticket.")
+            except WalletOperationError as exc:
+                self.status.setText(str(exc))
+                return
+            self.action="prepare"
+            self._lock_inputs()
+            self._busy(True)
+            self.status.setText("Checking market order balances, fees and price bound…")
+            self.query.submit(lambda:self._safe(lambda:prepare_market(self.market_order)))
+            return
         fn, keys={
             "trust": (prepare_trustline,("code","issuer","limit")),
             "pool": (prepare_pool,("first","second","first_max","second_max","minimum","maximum")),
@@ -512,9 +539,12 @@ class WalletOperationDialog(QDialog):
             self.status.setText("Signing session changed or expired. No submission made.")
             return
         try:
-            if self.direct_order:
-                verify_limit_intent(self.prepared,*self._direct_terms)
-            signed=signer.sign_reviewed(self.prepared,self.kind)
+            if self.market_order is not None:
+                signed=signer.sign_market(self.prepared,self.market_order)
+            else:
+                if self.direct_order:
+                    verify_limit_intent(self.prepared,*self._direct_terms)
+                signed=signer.sign_reviewed(self.prepared,self.kind)
         except WalletOperationError as exc:
             self.status.setText(str(exc))
             return
@@ -542,7 +572,7 @@ class WalletOperationDialog(QDialog):
             return
         try:
             if self.direct_order:
-                self.registry.reserve_direct_order(self.key,self.prepared,self.kind)
+                self.registry.reserve_direct_order(self.key,self.prepared,"market_"+self.kind if self.market_order is not None else self.kind)
             else:
                 self.registry[self.key]=(self.prepared.tx_hash,self.prepared.expires)
                 self.registry.mark_intent(self.key,"SUBMISSION_REQUESTED",self.kind)
@@ -560,6 +590,8 @@ class WalletOperationDialog(QDialog):
                 # No key is passed to the provider; verify fresh authority and
                 # sequence, then check revocation again before any POST.
                 verify_local_submission(prepared)
+                if self.market_order is not None:
+                    self.market_order.validate()
                 if self._local_session() is not signer:
                     raise WalletOperationError("Signing session changed. No submission made; reconcile the hash.")
             if not self._current():
@@ -635,7 +667,9 @@ class WalletOperationDialog(QDialog):
             self.status.setText(state.replace("_"," ")+" · refresh account data or close.")
             if state=="CONFIRMED":
                 self.controller.bot.refresh_public_records()
-                if self.kind in ("buy","sell","amend","cancel"):
+                if self.market_order is not None:
+                    self.status.setText("CONFIRMED ON LEDGER · atomic market conversion. Refresh wallet balances and Trade History for actual fill amounts.")
+                elif self.kind in ("buy","sell","amend","cancel"):
                     self.status.setText("CONFIRMED ON LEDGER · not a fill confirmation. Refresh Active Offers and Trade History.")
         else:
             self.status.setText((message or (value.detail if isinstance(value,ExecutionEvidence) else "UNCONFIRMED"))+" · do not submit another transaction; check the hash again.")

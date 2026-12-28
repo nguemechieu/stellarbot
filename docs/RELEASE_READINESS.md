@@ -1,4 +1,4 @@
-# Release candidate 1.1.0rc3
+# Release candidate 1.1.0rc4
 
 | Feature | State |
 |---|---|
@@ -7,7 +7,7 @@
 | Network-scoped Stellar public addresses | Validated checksum; Testnet default, Mainnet observation only |
 | Balances and trustline state | Issuer / pool-aware decimal validation; not spendability evidence |
 | Original SmartBot controls | Research default; optional explicitly authorized, bounded direct Classic conversions; local synthetic lifecycle tests pass, actual Testnet settlement still unverified |
-| Manual transfer, trustline, liquidity, limit offer operations | Trustline/liquidity/offer management review; direct locally authorized limit Buy/Sell with internal envelope preparation and durable reconciliation; transfer remains read-only; actual financial settlement acceptance pending |
+| Manual transfer, trustline, liquidity, limit offer operations | Trustline/liquidity/offer management review; direct locally authorized Market/Limit Buy/Sell with internal envelope preparation and durable reconciliation; transfer remains read-only; actual financial settlement acceptance pending |
 | Wallet creation / signing / recovery | Optional 15-minute local signing session, external wallet remains supported; wallet creation/recovery and independent security proof pending |
 | Offline MACD/RSI research and funded-spot paper simulation | Implemented, deterministic synthetic regression tests; real dataset provenance, benchmark/walk-forward verification pending |
 | Desktop paper research workspace | Implemented, actual GUI entrypoint tested offscreen; physical device and real dataset validation pending |

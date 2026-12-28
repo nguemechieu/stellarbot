@@ -1,50 +1,15 @@
 """Original order book, asynchronous exact-pair observations."""
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
-from stellarbot_app.market_watchlist import _asset_row, _as_decimal, pair_text
+from stellarbot_app.market_watchlist import _asset_row, _as_decimal, pair_text, levels, read_depth_with_fallback
 from stellarbot_app.wallet_operations import _price, WalletOperationError
 from datetime import datetime, timezone
 import json
-import re
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QDialog,QPlainTextEdit
+from PySide6.QtWidgets import QFrame,QHBoxLayout,QVBoxLayout,QComboBox,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView,QDialog,QPlainTextEdit,QScrollArea
 from src.modules.frames.workspace_ui import style_layout, header, label, secondary, status_message, LatestQuery
-
-
-def levels(payload, key):
-    """Use Horizon's precise rational price, not its rounded 7-place string."""
-    raw=payload.get(key)
-    if not isinstance(raw,list) or len(raw)>20:
-        raise ValueError("Invalid book levels")
-    result=[]
-    for row in raw:
-        if not isinstance(row,dict) or any(not isinstance(row.get(k),str) or not re.fullmatch(r"[0-9]{1,20}(?:\.[0-9]{1,12})?",row[k]) for k in ("price","amount")):
-            raise ValueError("Invalid level fields")
-        rounded,amount=Decimal(row["price"]),Decimal(row["amount"])
-        if not rounded.is_finite() or rounded<0 or not amount.is_finite() or amount<0:
-            raise ValueError("Invalid price or amount")
-        ratio=row.get("price_r")
-        if ratio is not None:
-            if not isinstance(ratio,dict):
-                raise ValueError("Invalid exact price")
-            n,d=ratio.get("n"),ratio.get("d")
-            if type(n) is not int or type(d) is not int or not 0<n<2**31 or not 0<d<2**31:
-                raise ValueError("Invalid exact price")
-            price=Fraction(n,d)
-            # The response's displayed decimal may round to zero. Reject a
-            # contradicting decimal rather than allowing it to override price_r.
-            if abs(price-Fraction(rounded))>Fraction(1,10**7):
-                raise ValueError("Conflicting price evidence")
-        else:
-            # Older clients/fixtures may only expose a decimal.
-            if rounded<=0:
-                raise ValueError("Missing exact positive price")
-            price=Fraction(rounded)
-        if amount>0:
-            result.append((price,amount))
-    return result
 
 
 def price_text(price):
@@ -100,8 +65,8 @@ class OrderBookFrame(QFrame):
         self.refresh_button=secondary("Refresh",self._fetch_orderbook)
         toolbar.addWidget(self.refresh_button)
         if not embedded:
-            toolbar.addWidget(secondary("Limit buy…",lambda:self._limit("buy")))
-            toolbar.addWidget(secondary("Limit sell…",lambda:self._limit("sell")))
+            toolbar.addWidget(secondary("Buy order…",lambda:self._limit("buy")))
+            toolbar.addWidget(secondary("Sell order…",lambda:self._limit("sell")))
         else:
             self.refresh_button.setToolTip("Refresh Horizon order book. Select a current supported price to fill the ticket only.")
         layout.addLayout(toolbar)
@@ -161,6 +126,14 @@ class OrderBookFrame(QFrame):
         self.refresh_timer.timeout.connect(lambda:self._fetch_orderbook() if self.isVisible() and not self.query.busy else None)
         self.refresh_timer.start(15000)
 
+    def showEvent(self,event):
+        super().showEvent(event)
+        # A reopened hidden book should refresh immediately instead of waiting
+        # for the periodic timer. A running read is not duplicated.
+        if self.pair_selector.currentData() and self._current() and not self.query.busy:
+            if self.observed_at is None or (datetime.now(timezone.utc)-self.observed_at).total_seconds()>15:
+                self._fetch_orderbook()
+
     def _current(self):
         return (self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==self.scope
                 and not getattr(self.controller,"offline",False))
@@ -170,9 +143,19 @@ class OrderBookFrame(QFrame):
         if not pair or not self._current():
             status_message(self.status_label,"Select an online issuer-qualified market first.","unavailable")
             return
-        from stellarbot_app.wallet_operations import asset_text
-        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
-        dialog=WalletOperationDialog(self,self.controller,side,first=asset_text(pair[0]),second=asset_text(pair[1]))
+        from src.modules.frames.dex_terminal_panels import OrderTicket
+        dialog=QDialog(self)
+        dialog.setWindowTitle("Place order")
+        dialog.resize(420,720)
+        layout=QVBoxLayout(dialog)
+        scroll=QScrollArea(dialog)
+        scroll.setWidgetResizable(True)
+        ticket=OrderTicket(scroll,self.controller,self.bot)
+        ticket.set_market(pair)
+        ticket.set_side(side)
+        scroll.setWidget(ticket)
+        layout.addWidget(scroll)
+        layout.addWidget(secondary("Close",dialog.reject))
         dialog.exec()
         dialog.deleteLater()
 
@@ -250,15 +233,23 @@ class OrderBookFrame(QFrame):
         if self.query.busy and not replace:
             return
         base,quote=pair
-        server=self.server
+        server=self.bot.server
+        network=self.scope[0]
         status_message(self.status_label,"Fetching public order book…","loading")
         self.observation_changed.emit()
-        self.query.submit(lambda: server.orderbook(selling=base,buying=quote).limit(20).call())
+        self.query.submit(lambda:read_depth_with_fallback(network,(base,quote),
+            lambda:server.orderbook(selling=base,buying=quote).limit(20).call()))
 
     def _complete(self,payload,error):
         if not self._current() or not self.pair_selector.currentData():
             return
         try:
+            source="SDK order book"
+            observed=datetime.now(timezone.utc)
+            if isinstance(payload,tuple) and len(payload)==3:
+                payload,source,observed=payload
+            if not 0<=(datetime.now(timezone.utc)-observed).total_seconds()<=120:
+                raise ValueError("Stale order book")
             if error or not isinstance(payload,dict):
                 raise ValueError
             base,quote=self.pair_selector.currentData()
@@ -268,11 +259,11 @@ class OrderBookFrame(QFrame):
             self._populate_table(self.bids_table,bids,True)
             self._populate_table(self.asks_table,asks,False)
             self.orderbook_data=payload
-            self.observed_at=datetime.now(timezone.utc)
+            self.observed_at=observed
             bid=max((p for p,_ in bids),default=None)
             ask=min((p for p,_ in asks),default=None)
-            self.bid_label.setText(f"Best bid {price_text(bid)}" if bid is not None else "Best bid —")
-            self.ask_label.setText(f"Best ask {price_text(ask)}" if ask is not None else "Best ask —")
+            self.bid_label.setText(f"Best bid {price_text(bid)}" if bid is not None else "No bids")
+            self.ask_label.setText(f"Best ask {price_text(ask)}" if ask is not None else "No asks")
             if bid is not None and ask is not None:
                 if ask<bid:
                     self.spread_label.setText("Crossed book · review required")
@@ -281,7 +272,7 @@ class OrderBookFrame(QFrame):
             else:
                 self.spread_label.setText("No two-sided spread available")
             status_message(self.status_label,
-                f"{len(bids)} bids / {len(asks)} asks · received {self.observed_at:%H:%M:%S} UTC"
+                f"{len(bids)} bids / {len(asks)} asks · {source} · received {self.observed_at:%H:%M:%S} UTC"
                 if bids or asks else "Verified empty order book · no live offers","ready")
         except (ValueError,TypeError,KeyError,InvalidOperation,ArithmeticError):
             if self.observed_at is None:

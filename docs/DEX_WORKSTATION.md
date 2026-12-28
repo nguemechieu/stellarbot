@@ -15,15 +15,17 @@ and scroll rather than squeeze controls into each other.
 - The chart supports completed 5m, 15m, 1h, 4h and 1d windows, subject to full
   provider coverage. Technical analysis is launched for that exact pair.
 - Click a fresh book level to populate the limit price, not to place an order.
-  Observed balances and order values are indicative. No automatic sizing,
-  market orders, or assumed spendability are added.
-- Select Buy/Sell, enter the quantity and limit price, then click **Place limit
-  buy/sell** to submit immediately with the authorized local session. The
-  app constructs and signs the envelope internally; no raw XDR or second
-  confirmation appears. The exact-asset, reserve, trustline, available balance,
-  fee, sequence, expiry, signature and outstanding-transaction checks still
-  apply. Mainnet requires its existing opt-in; offline or retired sessions
-  cannot execute.
+  Observed balances and order values are indicative. No automatic sizing or assumed spendability.
+  Missing or partial SDK depth falls back to the exact validated direct Horizon book; an actually empty book stays empty.
+- Select Buy/Sell and **Market** or **Limit**, enter the base quantity, and
+  submit via the explicit Place action. Limit accepts a manual price or an exact
+  current bid/ask copied once. Market displays a fresh issuer-qualified book
+  price plus the selected slippage cap and maximum spend/minimum received.
+  An atomic market conversion leaves no resting offer; a limit may rest.
+  The app constructs and signs internally, with no raw XDR or second
+  confirmation. Exact assets, reserve, trustline, available balance, fee,
+  sequence, expiry, signatures and pending-hash checks remain. Mainnet requires
+  its existing opt-in; offline or retired sessions cannot execute.
 - The activity dock distinguishes public recent market trades from the
   account's open offers, its recent trade history and wallet assets.
   Offer management and execution monitoring are the original workflows.

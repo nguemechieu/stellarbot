@@ -13,7 +13,9 @@ from PySide6.QtWidgets import (
 from stellarbot_app.market_labels import pair_key, pair_labels, pair_tooltip
 from stellarbot_app.market_watchlist import pair_text, load_watchlist, MAX_WATCH
 from stellarbot_app.market_intelligence import recent_trades
-from stellarbot_app.wallet_operations import amount, _price
+from stellarbot_app.wallet_operations import amount, WalletOperationError
+from stellarbot_app.dex_orders import order_price
+from stellarbot_app.dex_market import read_order_quote, market_intent, OrderQuote, DEFAULT_SLIPPAGE_BPS
 from src.modules.frames.market_intelligence_dialog import table, fill, utc
 from src.modules.frames.workspace_ui import (
     LatestQuery, asset_identity, label, secondary, status_message,
@@ -205,13 +207,18 @@ class WalletBalanceStrip(QFrame):
 
 
 class OrderTicket(QFrame):
-    """Single pair-bound limit ticket, even when a derived chart is selected."""
+    """One exact-pair Market/Limit ticket shared by trading entry points."""
     def __init__(self, parent, controller, bot):
         super().__init__(parent)
         self.controller, self.bot = controller, bot
         self.scope = (controller.network, controller.account_id)
         self.pair = None
         self.side = "buy"
+        self.order_quote=None
+        self.quote_request=None
+        self.quote_query=LatestQuery(self)
+        self.quote_query.ready.connect(self.quote_complete)
+        self.auto_limit=None
         self.setMinimumWidth(228)
         self.setMaximumWidth(350)
         layout = panel(self, "Order ticket")
@@ -229,7 +236,13 @@ class OrderTicket(QFrame):
             button.clicked.connect(lambda _, s=side: self.set_side(s))
             sides.addWidget(button)
         layout.addLayout(sides)
-        layout.addWidget(label("Funded limit order · may remain open and fill after logout."))
+        self.order_type=QComboBox()
+        self.order_type.setAccessibleName("Order type")
+        self.order_type.addItem("Limit","limit")
+        self.order_type.addItem("Market","market")
+        layout.addWidget(self.order_type)
+        self.order_note=label("Funded limit order · may remain open and fill after logout.")
+        layout.addWidget(self.order_note)
         self.quantity_label = label("Base quantity")
         layout.addWidget(self.quantity_label)
         self.quantity = QLineEdit()
@@ -239,9 +252,21 @@ class OrderTicket(QFrame):
         self.price_label = label("Limit price (quote / base)")
         layout.addWidget(self.price_label)
         self.price = QLineEdit()
-        self.price.setPlaceholderText("0.0000000")
+        self.price.setPlaceholderText("Decimal price or exact n/d")
         self.price.setAccessibleName("Limit price")
         layout.addWidget(self.price)
+        self.current_price=secondary("Use current ask",self.request_quote)
+        layout.addWidget(self.current_price)
+        self.quote_status=label("Current price not requested.")
+        layout.addWidget(self.quote_status)
+        self.slippage_label=label("Maximum slippage")
+        self.slippage=QComboBox()
+        self.slippage.setAccessibleName("Maximum market slippage")
+        for bps in (10,25,DEFAULT_SLIPPAGE_BPS,100):
+            self.slippage.addItem(f"{bps/100:.2f}%",bps)
+        self.slippage.setCurrentIndex(2)
+        layout.addWidget(self.slippage_label)
+        layout.addWidget(self.slippage)
         self.estimate = label("Order value —", "workspaceChip")
         layout.addWidget(self.estimate)
         self.balance = label("Observed wallet balance —")
@@ -258,14 +283,17 @@ class OrderTicket(QFrame):
         layout.addStretch()
         self.quantity.textChanged.connect(self.refresh_ticket)
         self.price.textChanged.connect(self.refresh_ticket)
+        self.order_type.currentIndexChanged.connect(self.change_type)
+        self.slippage.currentIndexChanged.connect(self.refresh_ticket)
         self.timer = QTimer(self)
         self.timer.timeout.connect(lambda: self.refresh_ticket() if self.isVisible() else None)
         self.timer.start(1000)
         self.set_side("buy")
+        self.change_type()
 
     def protect_controls(self):
         """Never let platform style or font metrics shrink a financial control."""
-        for widget in (self.buy, self.sell, self.quantity, self.price, self.review):
+        for widget in (self.buy, self.sell, self.order_type,self.quantity, self.price,self.current_price,self.slippage,self.review):
             widget.ensurePolished()
             height = max(38, widget.minimumSizeHint().height())
             if widget.minimumHeight() != height:
@@ -285,7 +313,9 @@ class OrderTicket(QFrame):
                 and not getattr(self.controller, "offline", False))
 
     def set_market(self, pair):
-        if pair != self.pair:
+        changed=pair != self.pair
+        if changed:
+            self._clear_quote()
             self.pair = pair
             self.quantity.clear()
             self.price.clear()
@@ -305,16 +335,108 @@ class OrderTicket(QFrame):
             self.identity.setToolTip("")
             self.market.setToolTip("")
         self.refresh_ticket()
+        if changed and self.order_type.currentData()=="market" and pair and self.current():
+            self.request_quote()
+
+    def _clear_quote(self):
+        self.quote_query.invalidate()
+        self.order_quote=None
+        self.quote_request=None
+        if self.auto_limit is not None and self.price.text()==self.auto_limit:
+            self.price.clear()
+        self.auto_limit=None
+        self.quote_status.setText("Current price not requested.")
+
+    def change_type(self,*_):
+        market=self.order_type.currentData()=="market"
+        self._clear_quote()
+        self.price_label.setVisible(not market)
+        self.price.setVisible(not market)
+        self.slippage.setVisible(market)
+        self.slippage_label.setVisible(market)
+        self.order_note.setText("Atomic market order · price bounded, no resting offer." if market else
+                                "Funded limit order · may remain open and fill after logout.")
+        self._update_order_controls()
+        if market and self.pair and self.current():
+            self.request_quote()
 
     def set_side(self, side):
+        changed=side!=self.side
+        if changed:
+            self._clear_quote()
         self.side = side
         self.buy.setChecked(side == "buy")
         self.sell.setChecked(side == "sell")
-        self.review.setText(f"Place limit {side}")
-        self.review.setProperty("side", side)
+        self._update_order_controls()
+        if changed and self.order_type.currentData()=="market" and self.pair and self.current():
+            self.request_quote()
+
+    def _update_order_controls(self):
+        mode=self.order_type.currentData()
+        self.review.setText(f"Place {mode} {self.side}")
+        self.current_price.setText("Refresh market price" if mode=="market" else
+                                   "Use current ask" if self.side=="buy" else "Use current bid")
+        self.review.setAccessibleName(f"Place wallet-authorized {mode} order")
+        self.review.setProperty("side", self.side)
         self.review.style().unpolish(self.review)
         self.review.style().polish(self.review)
         self.protect_controls()
+        self.refresh_ticket()
+
+    def request_quote(self,*_):
+        if not self.pair or not self.current():
+            self.quote_status.setText("Select an online market first.")
+            return
+        if self.quote_request is not None:
+            return
+        self.order_quote=None
+        scope=self.scope
+        base,quote=pair_text(self.pair)
+        side=self.side
+        mode=self.order_type.currentData()
+        self.quote_request=(scope,(base,quote),side,mode,self.price.text())
+        self.quote_status.setText("Reading current bid/ask and ledger…")
+        self.current_price.setEnabled(False)
+        self.refresh_ticket()
+        def read():
+            try:
+                return read_order_quote(*scope,side,base,quote),""
+            except WalletOperationError as exc:
+                return None,str(exc)
+        self.quote_query.submit(read)
+
+    def quote_complete(self,result,error):
+        request=self.quote_request
+        self.quote_request=None
+        self.order_quote=None
+        if request is None or not self.current() or not self.pair:
+            self.refresh_ticket()
+            return
+        if request[:4]!=(self.scope,pair_text(self.pair),self.side,self.order_type.currentData()):
+            self.refresh_ticket()
+            return
+        quote,message=(None,"Current price unavailable.") if error or result is None else result
+        try:
+            if not isinstance(quote,OrderQuote) or (quote.network,quote.account,quote.base,quote.quote,quote.side)!=(
+                    *self.scope,*pair_text(self.pair),self.side):
+                raise WalletOperationError(message or "Quote scope changed.")
+            exact=quote.exact_limit()
+            self.order_quote=quote
+            if self.order_type.currentData()=="limit":
+                if self.price.text()==request[4]:
+                    self.auto_limit=exact
+                    self.price.setText(exact)
+                    self.quote_status.setText(f"Current {'ask' if self.side=='buy' else 'bid'} copied · fixed limit.")
+                else:
+                    self.quote_status.setText("Price changed while reading; manual limit preserved.")
+            else:
+                def display(ratio):
+                    return f"{Decimal(ratio[0])/Decimal(ratio[1]):.10g}" if ratio else "unavailable"
+                self.quote_status.setText(f"Bid {display(quote.bid_ratio)} · Ask {display(quote.ask_ratio)}"
+                                          f"\nCurrent {'ask' if self.side=='buy' else 'bid'} {exact} · 30s validity")
+        except WalletOperationError as exc:
+            self.order_quote=None
+            self.quote_status.setText(str(exc))
         self.refresh_ticket()
 
     def terms(self):
@@ -322,7 +444,12 @@ class OrderTicket(QFrame):
             raise ValueError
         qty = amount(self.quantity.text().strip())
         price = self.price.text().strip()
-        _price(price)
+        if self.order_type.currentData()=="market":
+            q=self.order_quote
+            if q is None or (q.network,q.account,q.base,q.quote,q.side)!=(*self.scope,*pair_text(self.pair),self.side):
+                raise WalletOperationError("Refresh the current-market quote.")
+            return format(qty,"f"),market_intent(q,format(qty,"f"),self.slippage.currentData())
+        order_price(price)
         return format(qty, "f"), price
 
     def refresh_ticket(self, *_):
@@ -331,11 +458,24 @@ class OrderTicket(QFrame):
         if self.pair:
             try:
                 qty, price = self.terms()
-                self.estimate.setText(f"Limit value {Decimal(qty)*Decimal(price):.10g} {self.pair[1].code}")
+                if self.order_type.currentData()=="market":
+                    bound_label="Max spend" if self.side=="buy" else "Min receive"
+                    self.estimate.setText(f"{bound_label} {format(price.quote_bound,'f')} {self.pair[1].code}")
+                else:
+                    exact=order_price(price)
+                    self.estimate.setText(f"Limit value {(Decimal(qty)*exact.n/Decimal(exact.d)):.10g} {self.pair[1].code}")
                 valid = True
             except (ValueError, InvalidOperation, ArithmeticError):
                 pass
 
+        if self.order_type.currentData()=="market" and self.order_quote is not None:
+            try:
+                self.order_quote.validate()
+            except WalletOperationError:
+                self.order_quote=None
+                self.quote_status.setText("Market price expired. Refresh before placement.")
+                valid=False
+        self.current_price.setEnabled(bool(self.pair and self.current() and self.quote_request is None))
         rows, observed = current_balances(self.controller, self.bot, self.scope)
         if self.pair:
             exacts = pair_text(self.pair)
@@ -366,7 +506,8 @@ class OrderTicket(QFrame):
                           f"{self.scope[0].capitalize()} · sign in with local signing enabled")
 
     def use_price(self, pair, price):
-        if pair == self.pair and self.current():
+        if pair == self.pair and self.current() and self.order_type.currentData()=="limit":
+            self.auto_limit=None
             self.price.setText(str(price))
 
     def open_review(self):
@@ -379,8 +520,12 @@ class OrderTicket(QFrame):
             return
         from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
         base, quote = pair_text(self.pair)
-        dialog = WalletOperationDialog(self, self.controller, self.side, first=base,
-                                       second=quote, quantity=qty, limit_price=price, auto_place=True)
+        if self.order_type.currentData()=="market":
+            dialog=WalletOperationDialog(self,self.controller,self.side,first=base,second=quote,
+                                         quantity=qty,auto_place=True,market_order=price)
+        else:
+            dialog=WalletOperationDialog(self,self.controller,self.side,first=base,second=quote,
+                                         quantity=qty,limit_price=price,auto_place=True)
         dialog.exec()
         if dialog.attempted:
             self.quantity.clear()

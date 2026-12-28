@@ -75,6 +75,22 @@ class SessionSigner:
             except Exception:
                 raise WalletOperationError("The reviewed transaction cannot be signed safely.") from None
 
+    def sign_market(self, prepared, intent):
+        """Only an explicit, freshly reviewed manual market intent may sign."""
+        from stellarbot_app.dex_market import verify_market_intent
+        with self._lock:
+            if not self.permits(prepared.network,prepared.account):
+                raise WalletOperationError("Local signing session expired or changed. Sign in again.")
+            if prepared.network=="mainnet" and environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")!="1":
+                raise WalletOperationError("Mainnet submission requires explicit application opt-in.")
+            verify_market_intent(prepared,intent)
+            try:
+                envelope=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
+                envelope.sign(self._keypair)
+                return validate_signed(prepared,envelope.to_xdr())
+            except Exception:
+                raise WalletOperationError("Market order could not be signed safely.") from None
+
     def sign_bot(self, prepared, intent):
         from src.modules.engine.bot_execution import verify_conversion
         with self._lock:
