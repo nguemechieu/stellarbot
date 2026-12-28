@@ -138,6 +138,7 @@ class Home(QFrame):
 
             tools = self.menu_bar.addMenu("&Tools")
             self._add_action(tools, "Paper Research", self.controller.open_research)
+            self._add_action(tools, "Soroban Studio", self._open_soroban_studio)
             view = self.menu_bar.addMenu("&View")
             self._add_action(view, "Refresh public records", self._refresh_activity)
             settings = self.menu_bar.addMenu("&Settings")
@@ -150,6 +151,12 @@ class Home(QFrame):
             layout.addWidget(self.menu_bar)
         except Exception as e:
             self._log_error("Error initializing menu bar", e)
+
+    def _open_soroban_studio(self):
+        from src.modules.frames.soroban_studio import SorobanStudio
+        dialog = SorobanStudio(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _add_action(self, menu, name: str, func, icon_name: str | None = None) -> QAction:
         icon = QIcon.fromTheme(icon_name) if icon_name else QIcon()
