@@ -16,7 +16,7 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 The original Login, Home, Dashboard and all 16 frame classes now share a unified navy-and-teal workspace. Navigation is grouped into Account, Markets, Trading and Activity, while the existing SmartBot and chart/strategy workflows remain intact. Duplicate headings, synthetic performance tables and inactive file/menu placeholders were consolidated; no account or financial data is deleted.
 
-Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. The DEX terminal combines chart evidence, market depth, compact price metrics and explicit wallet-authorized limit orders. Payment review remains read-only; market data is not an executable quote.
+Public record tables support exact asset IDs, refresh, filter, sort, copy and details. Background reads distinguish verified empty results, refresh, unavailable and stale observations. The five DEX chart types share completed candle evidence, and the risk screen applies validated paper-study settings to the existing research engine. The [DEX terminal](docs/DEX_WORKSTATION.md) follows the TradeAdviser trading desk: searchable issuer-qualified watchlist, completed charts, market depth, limit ticket, recent market trades and account activity dock. Payment review remains read-only; market data is not an executable quote.
 
 ## Current features
 

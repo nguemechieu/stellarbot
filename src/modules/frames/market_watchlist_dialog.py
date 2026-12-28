@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from src.modules.frames.workspace_ui import LatestQuery,label,secondary,status_message
 from stellarbot_app.market_labels import pair_key,pair_labels,pair_tooltip
 from stellarbot_app.market_watchlist import (
-    MAX_WATCH,MAX_AGE_SECONDS,exact_pair,pair_text,scan_watchlist,
+    MAX_WATCH,MAX_AGE_SECONDS,exact_pair,pair_text,scan_watchlist,load_watchlist,
 )
 from stellarbot_app.wallet_operations import WalletOperationError
 from stellarbot_app.market_alerts_streaming import (
@@ -148,27 +148,7 @@ class MarketWatchlistDialog(QDialog):
         return self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==(self.network,self.account)
 
     def _load(self):
-        raw=self.settings.value(self.storage,None)
-        if raw is None:
-            return list(self.catalog[:4])
-        try:
-            if not isinstance(raw,str) or len(raw)>2000:
-                raise ValueError
-            rows=json.loads(raw)
-            if not isinstance(rows,list) or len(rows)>MAX_WATCH:
-                raise ValueError
-            result=[]
-            seen=set()
-            for row in rows:
-                if not isinstance(row,list) or len(row)!=2:
-                    raise ValueError
-                pair=exact_pair(*row)
-                if pair_text(pair) not in seen:
-                    seen.add(pair_text(pair))
-                    result.append(pair)
-            return result
-        except (ValueError,TypeError,WalletOperationError):
-            return []
+        return load_watchlist(self.settings.value(self.storage,None), self.catalog)
 
     def _save(self):
         self.settings.setValue(self.storage,json.dumps([pair_text(pair) for pair in self.pairs]))

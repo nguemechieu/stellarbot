@@ -57,6 +57,16 @@ try:
         app.processEvents()
         frame = getattr(import_module("src.modules.frames." + module), name)
         assert home.tab_widget.widget(index).findChild(frame) is not None, title
+    # The original installed DexCharting entry now hosts the unified terminal.
+    from src.modules.frames.charts import Charts
+    home.tab_widget.setCurrentIndex(list(FRAME_MODULES).index("DexCharting"))
+    app.processEvents()
+    desk=home.tab_widget.currentWidget().findChild(Charts)
+    assert desk is not None and desk.splitter.count()==4 and desk.activity.count()==4
+    assert desk.ticket.pair==desk.depth.pair_selector.currentData()==desk.recent.pair
+    assert not desk.ticket.review.isEnabled()
+    assert not desk.grab().isNull()
+    print("Installed wheel: integrated Stellar DEX terminal opens offline.")
     # Each newly added institutional tool must import and construct from the
     # installed wheel, with the offline fixture blocking all live operations.
     from PySide6.QtCore import QSettings

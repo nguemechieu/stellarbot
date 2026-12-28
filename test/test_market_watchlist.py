@@ -7,7 +7,7 @@ import pytest
 from stellar_sdk import Asset, Keypair, TransactionEnvelope
 
 from stellarbot_app.market_watchlist import (
-    MAX_WATCH, exact_pair, pair_text, parse_book, scan_watchlist, terminal_pairs,
+    MAX_WATCH, exact_pair, pair_text, parse_book, scan_watchlist, terminal_pairs, load_watchlist,
 )
 from stellarbot_app.wallet_operations import PASSPHRASES, WalletOperationError
 from stellarbot_app.dex_orders import prepare_limit
@@ -202,3 +202,13 @@ def test_watchlist_render_scope_and_staleness(tmp_path):
     dialog._complete((report,""),"")
     assert dialog.table.rowCount()==0 and not dialog.refresh.isEnabled()
     dialog.close()
+
+
+def test_shared_watchlist_decoder_handles_defaults_duplicates_and_malformed_values():
+    catalog=terminal_pairs([(XLM,PAIR[0]),(XLM,PAIR[1])])
+    assert load_watchlist(None,catalog)==list(catalog[:4])
+    valid=list(pair_text(PAIR))
+    assert load_watchlist(json.dumps([valid,valid]),catalog)==[PAIR]
+    for bad in ([], "x"*2001, "{}", "[null]", json.dumps([valid]*9),
+                json.dumps([[valid[0],valid[0]]]), json.dumps([["invalid",valid[1]]])):
+        assert load_watchlist(bad,catalog)==[]
