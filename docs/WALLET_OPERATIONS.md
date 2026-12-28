@@ -68,13 +68,9 @@ is required and is not claimed here.
 
 ## Sign in once (optional)
 
-At login, enter the matching secret and check **Enable trading with local signing (15 minutes)**, or click **Enable trading** inside the already-connected workspace header or order ticket. An active signer can grant manual Mainnet consent for its remaining time without re-entering a secret. A watch-only, locked or expired signer requires a matching secret in the masked local unlock dialog, not another login. Mainnet Buy/Sell requires separate explicit real-order consent; it authorizes no other operation and expires with the signer. No environment variable is needed for that manual order path.
+At login, enter the matching secret and select **Sign in and trade** (the chosen network is shown), or click **Enable trading** inside the already-connected workspace header or order ticket. An active signer can grant manual Mainnet consent for its remaining time without re-entering a secret. A watch-only, locked or expired signer requires a matching secret in the masked local unlock dialog, not another login. A Mainnet trading sign-in explicitly authorizes the manual Buy/Sell/Amend/Cancel session; no separate toggle is required. It authorizes no autonomous bot or other wallet operation and expires with the signer. No environment variable is needed for that manual order path.
 The header shows time remaining; **Lock signing** immediately revokes it.
-Expiry, logout, and account/network changes revoke authority. Trustline, pool,
-limit-offer amendment and cancellation workflows retain a separate confirmation
-of each reviewed hash. For placing a new limit Buy/Sell, follow the installed
-version's [DEX order guide](DEX_ORDERS.md): the RC5 candidate makes the deliberate
-Place click the authorization and keeps transaction serialization internal. A
+Expiry, logout, and account/network changes revoke authority. Trustline and pool workflows retain a separate confirmation of each reviewed hash. For manual orders and amendments/cancellations follow the [DEX order guide](DEX_ORDERS.md): each deliberate order action authorizes the exact terms, with internal transaction serialization and inline failure display, not a success receipt modal. A
 fresh account sequence and master-key threshold check occurs before local
 submission. Multisignature or unsupported operations require an external wallet.
 No operation is automatically retried. Payment review remains non-executing. The separate optional [automated bot mandate](BOT_EXECUTION.md) permits bounded direct conversions without individual confirmations, only after specific start authorization.

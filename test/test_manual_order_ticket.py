@@ -15,6 +15,7 @@ from src.modules.engine.session_signing import SessionSigner
 from src.modules.engine import session_signing as signing
 from src.modules.engine.bot_execution import network_allowed
 from src.modules.frames import wallet_operation_dialog as operations
+from src.modules.frames import manual_trade_runner as runner
 from src.modules.frames import dex_terminal_panels as panels
 from src.modules.frames.home import Home
 from stellarbot_app.settings_manager import SettingsManager
@@ -113,18 +114,14 @@ def test_mainnet_login_opt_in_and_real_ticket_submit(monkeypatch,tmp_path,worksp
     monkeypatch.delenv("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS",raising=False)
     login=window.current_frame
     login.network.setCurrentText("mainnet")
-    assert not login.mainnet_order_opt_in.isChecked()
-    assert not login.mainnet_order_opt_in.isEnabled()
+    assert "Watch-only" in login.login_button.text()
     login.account_id_entry.setText(ACCOUNT)
     login.secret_key_entry.setText(KEY.secret)
-    login.signing_opt_in.setChecked(True)
-    assert login.mainnet_order_opt_in.isEnabled()
-    login.mainnet_order_opt_in.setChecked(True)
-    # Changing scope revokes the toggle; grant again explicitly.
+    assert "trade" in login.login_button.text() and "Mainnet" in login.login_button.text()
+    assert "real Mainnet assets" in login.login_mode.text()
     login.network.setCurrentText("testnet")
-    assert not login.mainnet_order_opt_in.isChecked()
+    assert "Testnet" in login.login_button.text()
     login.network.setCurrentText("mainnet")
-    login.mainnet_order_opt_in.setChecked(True)
     login.remember_me.setChecked(True)
     login.login_button.click()
     pump(app,lambda:isinstance(window.current_frame,Home))
@@ -135,7 +132,8 @@ def test_mainnet_login_opt_in_and_real_ticket_submit(monkeypatch,tmp_path,worksp
     window.offline=False
     journal=operations.PendingOperationJournal(QSettings(str(tmp_path/"ticket.ini"),QSettings.IniFormat))
     monkeypatch.setattr(operations,"PendingOperationJournal",lambda:journal)
-    monkeypatch.setattr(operations,"prepare_limit",lambda *a:prepare_limit(*a,getter=mainnet_provider()))
+    monkeypatch.setattr(runner,"PendingOperationJournal",lambda:journal)
+    monkeypatch.setattr(runner,"prepare_limit",lambda *a:prepare_limit(*a,getter=mainnet_provider()))
     monkeypatch.setattr(signing,"verify_local_submission",lambda p,**kw:None)
     posts=[]
     def transport(p,signed,*,before_post,**kw):
@@ -146,7 +144,7 @@ def test_mainnet_login_opt_in_and_real_ticket_submit(monkeypatch,tmp_path,worksp
     def observe(network,account,digest,expires):
         now=datetime.now(timezone.utc).isoformat()
         return ExecutionEvidence(network,account,digest,expires,"CONFIRMED",now,100,now,1,100)
-    monkeypatch.setattr(operations,"observe_execution",observe)
+    monkeypatch.setattr(runner,"observe_execution",observe)
     monkeypatch.setattr(window.bot,"refresh_public_records",lambda:None)
     monkeypatch.setattr(QMessageBox,"question",lambda *a:pytest.fail("Unexpected second confirmation"))
     ticket=panels.OrderTicket(None,window,window.bot)
@@ -156,16 +154,13 @@ def test_mainnet_login_opt_in_and_real_ticket_submit(monkeypatch,tmp_path,worksp
     assert "limit price" in ticket.blocker.text()
     ticket.price.setText("0.2")
     assert ticket.review.isEnabled()
-    def exec_dialog(self):
-        assert self.prepare.isHidden() and self.signed.isHidden()
-        self.show()
-        pump(app,lambda:not self.busy and self.attempted)
-        assert "CONFIRMED ON LEDGER" in self.status.text()
-        return QDialog.Rejected
-    monkeypatch.setattr(operations.WalletOperationDialog,"exec",exec_dialog)
+    monkeypatch.setattr(QDialog,"exec",lambda *_:pytest.fail("Order receipt popup"))
     ticket.review.click()
+    assert ticket.runner.busy and not ticket.review.isEnabled()
+    pump(app,lambda:not ticket.runner.busy)
     assert len(posts)==1 and ("mainnet",ACCOUNT) not in journal
-    assert "CONFIRMED ON LEDGER" in ticket.status.text()
+    assert journal.evidence(("mainnet",ACCOUNT),posts[0]).state=="CONFIRMED"
+    assert ticket.status.isHidden() and not ticket.status.text()
     assert not ticket.quantity.text()
     window.revoke_signing()
     ticket.refresh_ticket()
@@ -181,26 +176,22 @@ def test_pending_recovery_is_read_only_and_available_without_key(monkeypatch,tmp
     p=prepare_limit("mainnet",ACCOUNT,"buy","XLM",TOKEN,"10","0.2",getter=mainnet_provider())
     journal.reserve_direct_order(("mainnet",ACCOUNT),p,"buy")
     monkeypatch.setattr(operations,"PendingOperationJournal",lambda:journal)
+    monkeypatch.setattr(runner,"PendingOperationJournal",lambda:journal)
     ticket=panels.OrderTicket(None,ctl,ctl.bot)
     ticket.set_market((Asset.native(),Asset("USDC",ISSUER)))
     assert not ticket.review.isEnabled() and not ticket.pending_check.isHidden()
     assert "outstanding" in ticket.blocker.text()
-    monkeypatch.setattr(operations,"prepare_limit",lambda *a:pytest.fail("Reconciliation prepared a new order"))
+    monkeypatch.setattr(runner,"prepare_limit",lambda *a:pytest.fail("Reconciliation prepared a new order"))
     monkeypatch.setattr(operations,"submit_signed",lambda *a:pytest.fail("Reconciliation dispatched a new order"))
     def observe(network,account,digest,expires):
         now=datetime.now(timezone.utc).isoformat()
         return ExecutionEvidence(network,account,digest,expires,"FAILED_ON_LEDGER",now,100,now,1,100)
-    monkeypatch.setattr(operations,"observe_execution",observe)
-    def exec_dialog(self):
-        assert self.reconcile_only and self.prepare.isHidden()
-        self._prepare()
-        self.check.click()
-        pump(app,lambda:not self.busy and self.attempted)
-        return QDialog.Rejected
-    monkeypatch.setattr(operations.WalletOperationDialog,"exec",exec_dialog)
+    monkeypatch.setattr(runner,"observe_execution",observe)
+    monkeypatch.setattr(QDialog,"exec",lambda *_:pytest.fail("Pending check popup"))
     ticket.pending_check.click()
+    pump(app,lambda:not ticket.runner.busy)
     assert ("mainnet",ACCOUNT) not in journal
-    assert "FAILED ON LEDGER" in ticket.status.text()
+    assert not ticket.status.isHidden() and "rejected on the ledger" in ticket.status.text()
     assert not ticket.review.isEnabled()
     ticket.close()
 

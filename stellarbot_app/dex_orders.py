@@ -189,7 +189,7 @@ def verify_limit_intent(prepared, side, base, quote, quantity, limit_price):
 def prepare_amend(network, account, selected, quantity, limit_price, *, getter=None):
     """Amend in canonical selling units and buying-per-selling price."""
     getter = requests.get if getter is None else getter
-    size, price = amount(quantity), _price(limit_price)
+    size, price = amount(quantity), order_price(limit_price)
     row, reserve, fee = _context(network, account, getter)
     offer = _fresh_offer(network, account, selected, getter)
     selling, buying = _pair(account, offer.selling, offer.buying)
@@ -219,3 +219,27 @@ def prepare_cancel(network, account, selected, *, getter=None):
         f"Cancel offer #{offer.offer_id}\nSelling: {offer.selling}\nBuying: {offer.buying}\n"
         f"Observed remaining selling amount: {offer.amount}\nMaximum network fee: {Decimal(fee)/10_000_000} XLM\n"
         "Cancels the remaining offer only. A fill before cancellation cannot be reversed.")
+
+
+def verify_offer_change_intent(prepared,kind,selected,quantity=None,limit_price=None):
+    """Bind an existing offer amendment or cancellation to the exact clicked terms."""
+    try:
+        if kind not in ("amend","cancel") or not isinstance(selected,Offer) or selected.seller!=prepared.account:
+            raise ValueError
+        selling,buying=parse_asset(selected.selling),parse_asset(selected.buying)
+        size=amount(quantity) if kind=="amend" else Decimal("0")
+        price=order_price(limit_price) if kind=="amend" else Price(selected.n,selected.d)
+        env=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
+        tx=env.transaction
+        bounds=tx.preconditions.time_bounds
+        op,=tx.operations
+        if (type(op) is not ManageSellOffer or op.source is not None or op.offer_id!=selected.offer_id
+                or op.selling!=selling or op.buying!=buying or Decimal(op.amount)!=size
+                or (op.price.n,op.price.d)!=(price.n,price.d)
+                or tx.source.account_id!=prepared.account or tx.source.account_muxed_id is not None
+                or not 100<=tx.fee<=100_000 or bounds is None or bounds.min_time!=0
+                or bounds.max_time!=prepared.expires or not int(time())<prepared.expires<=int(time())+TIMEOUT
+                or env.hash_hex()!=prepared.tx_hash or env.signatures):
+            raise ValueError
+    except Exception:
+        raise WalletOperationError("Prepared offer change does not match the selected offer and terms.") from None

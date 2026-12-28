@@ -16,6 +16,7 @@ from stellarbot_app.wallet_operations import amount, WalletOperationError
 from stellarbot_app.dex_orders import order_price
 from stellarbot_app.dex_market import read_order_quote, market_intent, OrderQuote, DEFAULT_SLIPPAGE_BPS
 from src.modules.frames.market_intelligence_dialog import table, fill, utc
+from src.modules.frames.manual_trade_runner import ManualTradeRunner
 from src.modules.frames.workspace_ui import (
     LatestQuery, asset_identity, label, secondary, status_message,
 )
@@ -233,6 +234,10 @@ class OrderTicket(QFrame):
         self.quote_query=LatestQuery(self)
         self.quote_query.ready.connect(self.quote_complete)
         self.auto_limit=None
+        self.runner=ManualTradeRunner(self,controller,bot)
+        self.runner.finished.connect(self.order_finished)
+        self._submitted_key=None
+        self._checking=False
         self.setMinimumWidth(228)
         self.setMaximumWidth(350)
         layout = panel(self, "Order ticket")
@@ -300,7 +305,9 @@ class OrderTicket(QFrame):
         layout.addWidget(self.enable_trading)
         self.pending_check=secondary("Check outstanding transaction",self.open_pending)
         layout.addWidget(self.pending_check)
-        self.status = label("No order submitted.", "workspaceStatus")
+        self.status = label("", "workspaceStatus")
+        self.status.setAccessibleName("Order error")
+        self.status.hide()
         layout.addWidget(self.status)
         layout.addWidget(self.balance)
         layout.addStretch()
@@ -342,7 +349,9 @@ class OrderTicket(QFrame):
             self.pair = pair
             self.quantity.clear()
             self.price.clear()
-            status_message(self.status, "New market · enter order terms.", "idle")
+            if not self.runner.busy:
+                self.status.clear()
+                self.status.hide()
         if pair:
             base, quote = pair
             self.market.setText(f"{base.code} / {quote.code}")
@@ -407,6 +416,8 @@ class OrderTicket(QFrame):
         self.refresh_ticket()
 
     def request_quote(self,*_):
+        if self.runner.busy:
+            return
         if not self.pair or not self.current():
             self.quote_status.setText("Select an online market first.")
             return
@@ -506,7 +517,7 @@ class OrderTicket(QFrame):
                 self.quote_status.setText("Market price expired. Refresh before placement.")
                 valid=False
                 reason="Market price expired. Refresh before placing."
-        self.current_price.setEnabled(bool(self.pair and self.current() and self.quote_request is None))
+        self.current_price.setEnabled(bool(self.pair and self.current() and self.quote_request is None and not self.runner.busy))
         rows, observed = current_balances(self.controller, self.bot, self.scope)
         if self.pair:
             exacts = pair_text(self.pair)
@@ -549,71 +560,84 @@ class OrderTicket(QFrame):
                     if self.scope[0]=="mainnet" else "Enable trading for this wallet.")
         elif self.quote_request is not None and self.order_type.currentData()=="market":
             reason="Reading the current market price…"
-        self.review.setEnabled(valid and online and local and not pending and not journal_error)
-        status_message(self.blocker,reason or "Ready to place · balances, reserves and fees checked before submission.",
-                       "unavailable" if (journal_error or pending or not online) else "idle" if reason else "ready")
-        self.review.setToolTip(self.blocker.text())
+        busy=self.runner.busy
+        self.review.setText("Checking ledger…" if busy and self._checking else "Submitting…" if busy
+                            else f"Place {self.order_type.currentData()} {self.side}")
+        self.review.setEnabled(valid and online and local and not pending and not journal_error and not busy)
+        for control in (self.buy,self.sell,self.order_type,self.quantity,self.price,self.slippage):
+            control.setEnabled(not busy)
+        status_message(self.blocker,reason,"unavailable" if (journal_error or pending or not online) else "idle")
+        self.blocker.setVisible(bool(reason) and not busy)
+        self.review.setToolTip(reason or "Submit the exact order; current balances, fees and reserves are checked.")
         self.mode.setText(f"{self.scope[0].capitalize()} · {'Trading enabled' if local else 'Watch-only'}")
-        self.enable_trading.setVisible(online and not local and callable(getattr(self.controller,"authorize_manual_trading",None)))
-        self.pending_check.setVisible(online and pending)
-        self.pending_check.setEnabled(online and pending)
+        self.enable_trading.setVisible(online and not local and not busy and callable(getattr(self.controller,"authorize_manual_trading",None)))
+        self.pending_check.setVisible(online and pending and not busy)
+        self.pending_check.setEnabled(online and pending and not busy)
 
     def enable_trading_here(self):
         authorize=getattr(self.controller,"authorize_manual_trading",None)
-        if not self.current() or not callable(authorize):
+        if not self.current() or self.runner.busy or not callable(authorize):
             return
-        enabled=authorize()
+        authorize()
         if self.current():
-            status_message(self.status,"Trading enabled for this wallet. Review your order and click Place."
-                           if enabled else "Trading not enabled. Your connected wallet and order terms are unchanged.","idle")
             self.refresh_ticket()
 
     def open_pending(self):
-        if not self.current():
+        if not self.current() or self.runner.busy:
             return
-        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog, PendingOperationJournal
-        try:
-            if self.scope not in PendingOperationJournal():
-                self.refresh_ticket()
-                return
-        except WalletOperationError as exc:
-            status_message(self.status,str(exc),"idle")
-            return
-        base,quote=pair_text(self.pair) if self.pair else ("XLM","")
-        dialog=WalletOperationDialog(self,self.controller,self.side,first=base,second=quote,reconcile_only=True)
-        dialog.exec()
-        status_message(self.status,dialog.status.text(),"idle")
-        dialog.deleteLater()
-        self.refresh_ticket()
+        self._checking=True
+        self.status.clear()
+        self.status.hide()
+        if self.runner.check():
+            self.refresh_ticket()
+        else:
+            self._checking=False
 
     def use_price(self, pair, price):
-        if pair == self.pair and self.current() and self.order_type.currentData()=="limit":
+        if (not self.runner.busy and pair == self.pair and self.current()
+                and self.order_type.currentData()=="limit"):
             self.auto_limit=None
             self.price.setText(str(price))
 
     def open_review(self):
+        """The explicit Place click starts background execution, not a receipt dialog."""
         self.refresh_ticket()
         if not self.review.isEnabled():
-            status_message(self.status,self.blocker.text(),"idle")
             return
         try:
-            qty, price = self.terms()
-        except (ValueError, InvalidOperation, ArithmeticError) as exc:
-            status_message(self.status,str(exc) or self.blocker.text(),"idle")
+            qty,price=self.terms()
+        except (ValueError,InvalidOperation,ArithmeticError) as exc:
+            status_message(self.status,str(exc) or self.blocker.text(),"unavailable")
+            self.status.show()
             return
-        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
-        base, quote = pair_text(self.pair)
-        if self.order_type.currentData()=="market":
-            dialog=WalletOperationDialog(self,self.controller,self.side,first=base,second=quote,
-                                         quantity=qty,auto_place=True,market_order=price)
+        self.status.clear()
+        self.status.hide()
+        self._checking=False
+        self._submitted_key=(self.pair,self.side,self.order_type.currentData(),self.quantity.text())
+        base,quote=pair_text(self.pair)
+        started=(self.runner.start(intent=price) if self.order_type.currentData()=="market"
+                 else self.runner.start(terms=(self.side,base,quote,qty,price)))
+        if started:
+            self.refresh_ticket()
         else:
-            dialog=WalletOperationDialog(self,self.controller,self.side,first=base,second=quote,
-                                         quantity=qty,limit_price=price,auto_place=True)
-        dialog.exec()
-        if dialog.attempted:
+            self._submitted_key=None
+
+    def order_finished(self,result):
+        checking=self._checking
+        self._checking=False
+        sent=self._submitted_key
+        self._submitted_key=None
+        if not self.current():
+            return
+        if (not checking and result.state=="CONFIRMED" and sent==
+                (self.pair,self.side,self.order_type.currentData(),self.quantity.text())):
             self.quantity.clear()
-        status_message(self.status, dialog.status.text(), "idle")
-        dialog.deleteLater()
+        if result.error:
+            status_message(self.status,result.error,"unavailable")
+            self.status.show()
+        else:
+            self.status.clear()
+            self.status.hide()
         self.refresh_ticket()
 
 

@@ -85,6 +85,13 @@ class SessionSigner:
             verify_limit_intent(prepared,*terms)
             return self._sign_reviewed(prepared,terms[0])
 
+    def sign_offer_change(self, prepared, terms):
+        from stellarbot_app.dex_orders import verify_offer_change_intent
+        with self._lock:
+            self._require_manual(prepared)
+            verify_offer_change_intent(prepared,*terms)
+            return self._sign_reviewed(prepared,terms[0])
+
     def sign_reviewed(self, prepared, kind):
         """Other wallet operations keep their independent application-wide gate."""
         with self._lock:
@@ -125,20 +132,22 @@ class SessionSigner:
             except Exception:
                 raise WalletOperationError("Market order could not be signed safely.") from None
 
-    def submit_manual_order(self,prepared,signed,*,terms=None,intent=None,current, getter=None,poster=None):
+    def submit_manual_order(self,prepared,signed,*,terms=None,intent=None,offer_change=None,current, getter=None,poster=None):
         """Submit only an exact user-clicked Classic order with active session consent.
 
         The caller reserves the journal before calling this entry point. Recheck
         provider sequence and signing authority, then the session immediately before
         the one and only POST. Generic wallet and automated bot gates are unchanged.
         """
-        from stellarbot_app.dex_orders import verify_limit_intent
+        from stellarbot_app.dex_orders import verify_limit_intent, verify_offer_change_intent
         from stellarbot_app.dex_market import verify_market_intent
-        if (terms is None)==(intent is None):
+        if sum(value is not None for value in (terms,intent,offer_change))!=1:
             raise WalletOperationError("Exactly one reviewed manual order is required.")
         def validate_intent():
             if intent is not None:
                 verify_market_intent(prepared,intent)
+            elif offer_change is not None:
+                verify_offer_change_intent(prepared,*offer_change)
             else:
                 verify_limit_intent(prepared,*terms)
         def active():

@@ -63,7 +63,7 @@ def test_watch_only_ticket_enables_trading_in_place_without_reconnect(monkeypatc
     assert window.account_id==ACCOUNT and window.network==network
     assert window.manual_trading_ready() and ticket.review.isEnabled()
     assert ticket.quantity.text()=="10" and ticket.price.text()=="0.2"
-    assert "Trading enabled" in ticket.status.text()
+    assert ticket.status.isHidden()
     assert window.signing_session.remaining()<=SESSION_SECONDS
     home._update_signing_state()
     assert "TRADING" in home.signing_state.text() and home.enable_trading.isHidden()
