@@ -10,8 +10,7 @@ separate review and confirmation. The signer checks source, network, hash,
 operation allowlist and expiry; a fresh Horizon preflight checks account
 sequence and master-key threshold before submission. The shared journal
 atomically reserves a pending direct order, refusing even a duplicate hash.
-An expired/replaced signing session blocks dispatch. Mainnet opt-in is
-unchanged. Unsupported/multisignature orders cannot use direct local
+An expired/replaced signing session blocks dispatch. Mainnet manual placement requires explicit session-only consent at login (or the legacy application opt-in). The new consent permits only exact Market/Limit order placement; other wallet operations and bots retain their separate application flags. The dispatch boundary independently validates the exact intent, signature, fresh sequence, signing authority and current session before the single POST. Unsupported/multisignature orders cannot use direct local
 placement. A resting limit offer may fill after the session ends; it is not
 new signing authority. A separately approved, short-lived automated mandate
 permits direct, price-bounded self-conversions only; the pending journal blocks

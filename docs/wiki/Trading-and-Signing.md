@@ -14,7 +14,7 @@
 
 ## Optional short-lived signer
 
-At login, a matching secret plus **Enable local signing for 15 minutes** authorizes a scoped software signer in process memory. A public login or a bare key match without opt-in does not authorize signing. The private key is not stored in settings or sent to the provider. This is not hardware-backed storage or guaranteed memory erasure; malware, swap and crash dumps can expose process state. Keep wallet administration outside the app, and use a trusted independent wallet for substantial funds.
+At login, a matching secret plus **Enable trading with local signing (15 minutes)** authorizes a scoped software signer in process memory. A public login or a bare key match without opt-in does not authorize signing. The private key is not stored in settings or sent to the provider. This is not hardware-backed storage or guaranteed memory erasure; malware, swap and crash dumps can expose process state. Keep wallet administration outside the app, and use a trusted independent wallet for substantial funds.
 
 - Keep Testnet and Mainnet separate. Never test with customer or production assets.
 - Lock signing, logout, expiry and account/network changes revoke new signing and stop bot execution.
@@ -23,7 +23,7 @@ At login, a matching secret plus **Enable local signing for 15 minutes** authori
 
 ## Order placement
 
-See the [DEX orders guide](../DEX_ORDERS.md) for behavior on the installed release. The RC4 candidate adds Market/Limit selection: choose the exact pair, side and order type. Limit accepts manual or current-book price; Market requires a fresh book quote, amount and explicit price bounds. Click **Place market/limit Buy/Sell**. The click authorizes only those terms, with internal envelope construction, signing and checks. No raw XDR entry or second confirmation is shown in this flow. This does not activate Mainnet, waive signing, guarantee a fill or make unsupported multisignature operations locally executable. Non-order wallet operations retain their separate review controls.
+See the [DEX orders guide](../DEX_ORDERS.md) for behavior on the installed release. The RC5 candidate supports Market/Limit selection: choose the exact pair, side and order type. Limit accepts manual or current-book price; Market requires a fresh book quote, amount and explicit price bounds. Click **Place market/limit Buy/Sell**. The click authorizes only those terms, with internal envelope construction, signing and checks. No raw XDR entry or second confirmation is shown in this flow. This does not waive explicit Mainnet consent, guarantee a fill or make unsupported multisignature operations locally executable. Non-order wallet operations retain their separate review controls.
 
 A ledger success can mean a limit offer was placed, partially filled, or fully filled; verify Active Offers, Trade History and account balances. Never repeat an uncertain submission to force execution.
 
@@ -31,6 +31,6 @@ A ledger success can mean a limit offer was placed, partially filled, or fully f
 
 Use the separate **Authorize trading bot** dialog when intentionally testing the bot. Select one exact issuer-qualified market, fixed base amount, maximum quote per conversion, 1–100 bps spread/slippage, 1–5 attempts and a duration within the current signing session. The bot may act within the mandate without confirmation on each order. It uses bounded direct Classic self-conversions, not persistent resting offers, shorting or leverage. Stop or lock signing to prevent new sends.
 
-Mainnet manual submission requires the explicit owner setting `STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS=1`; Mainnet bot requires that plus `STELLARBOT_ENABLE_MAINNET_BOT=1`. Both remain off by default. They are release launch controls, not customer credentials or substitutes for security, compliance, eligibility and explicit wallet authorization. Do not enable them until the controlled Testnet lifecycle and independent security gates pass.
+Manual Mainnet Buy/Sell requires an explicit **Allow real Mainnet Buy / Sell orders for this session** selection at login; the session-only choice is never saved, and the exact Place click is still required. Other Mainnet wallet operations retain the owner setting `STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS=1`; Mainnet bot requires that plus `STELLARBOT_ENABLE_MAINNET_BOT=1`. Both environment flags remain off by default. They are release launch controls, not customer credentials or substitutes for security, compliance, eligibility and explicit wallet authorization. Do not enable them until the controlled Testnet lifecycle and independent security gates pass.
 
 See [Bot execution](../BOT_EXECUTION.md), [Execution monitor](../EXECUTION_MONITOR.md), [Wallet operations](../WALLET_OPERATIONS.md) and [Security](../../SECURITY.md).

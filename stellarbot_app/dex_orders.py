@@ -2,13 +2,14 @@
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_CEILING, localcontext
 from fractions import Fraction
+from time import time
 import re
 
 import requests
 from stellar_sdk import Price, ManageBuyOffer, ManageSellOffer, TransactionEnvelope
 
 from stellarbot_app.wallet_operations import (
-    MAX_AMOUNT, PASSPHRASES, WalletOperationError, _builder, _context, _decimal, _finish,
+    MAX_AMOUNT, PASSPHRASES, TIMEOUT, WalletOperationError, _builder, _context, _decimal, _finish,
     _get, _integer, _native_available, _price, _row_for, amount, asset,
     asset_text, parse_asset,
 )
@@ -107,21 +108,31 @@ def _funding(row, reserve, fee, selling, buying, spend, receive, new):
     # Amends intentionally do not credit the old offer's reserved liabilities.
     # This can reject valid replacements, but never assumes funds are released.
     native = _native_available(row, reserve, int(new), fee)
-    if native < (spend if selling.is_native() else 0):
-        raise WalletOperationError("Insufficient available XLM for order, reserve and fee.")
+    required=spend if selling.is_native() else Decimal("0")
+    if native < required:
+        usable=max(Decimal("0"),native)
+        reserve_note=" (including the potential new offer reserve)" if new else ""
+        raise WalletOperationError(
+            f"Insufficient available XLM: {usable:f} spendable after fees and reserves{reserve_note}; "
+            f"{required:f} XLM required. Reduce quantity or fund XLM.")
     for value, needed, outgoing in ((selling, spend, True),(buying, receive, False)):
         if value.is_native():
             continue
         balance = _row_for(row, value)
         if balance is None or balance.get("is_authorized") is not True:
-            raise WalletOperationError("Authorized exact-asset trustlines are required.")
+            direction="pay with" if outgoing else "receive"
+            raise WalletOperationError(
+                f"An authorized {value.code} trustline for issuer {value.issuer} is required to {direction} this asset.")
         held = _decimal(balance.get("balance"))
         if outgoing:
             available = held - _decimal(balance.get("selling_liabilities"))
         else:
             available = _decimal(balance.get("limit")) - held - _decimal(balance.get("buying_liabilities"))
         if available < needed:
-            raise WalletOperationError("Insufficient spendable balance or receiving trustline capacity.")
+            category="spendable balance" if outgoing else "receiving trustline capacity"
+            raise WalletOperationError(
+                f"Insufficient {value.code} {category}: {max(Decimal('0'),available):f} available; "
+                f"{needed:f} required. Reduce quantity or update the exact trustline.")
 
 
 def prepare_limit(network, account, side, base, quote, quantity, limit_price, *, getter=None):
@@ -159,13 +170,16 @@ def verify_limit_intent(prepared, side, base, quote, quantity, limit_price):
         size,price=amount(quantity),order_price(limit_price)
         envelope=TransactionEnvelope.from_xdr(prepared.xdr,PASSPHRASES[prepared.network])
         tx=envelope.transaction
+        bounds=tx.preconditions.time_bounds
         op,=tx.operations
         selling,buying=(quote_asset,base_asset) if side=="buy" else (base_asset,quote_asset)
         expected=ManageBuyOffer if side=="buy" else ManageSellOffer
         if (type(op) is not expected or op.source is not None or op.offer_id!=0
                 or op.selling!=selling or op.buying!=buying or Decimal(op.amount)!=size
                 or (op.price.n,op.price.d)!=(price.n,price.d)
-                or tx.source.account_id!=prepared.account or not 100<=tx.fee<=100_000
+                or tx.source.account_id!=prepared.account or tx.source.account_muxed_id is not None
+                or not 100<=tx.fee<=100_000 or bounds is None or bounds.min_time!=0
+                or bounds.max_time!=prepared.expires or not int(time())<prepared.expires<=int(time())+TIMEOUT
                 or envelope.hash_hex()!=prepared.tx_hash or envelope.signatures):
             raise ValueError
     except Exception:

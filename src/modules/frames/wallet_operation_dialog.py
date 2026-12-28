@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from src.modules.frames.workspace_ui import LatestQuery
 from stellarbot_app.execution_monitor import ExecutionEvidence, observe_execution, restore_evidence, validate_identity
-from stellarbot_app.dex_orders import prepare_limit, prepare_amend, prepare_cancel, verify_limit_intent
+from stellarbot_app.dex_orders import prepare_limit, prepare_amend, prepare_cancel
 from stellarbot_app.dex_market import MarketIntent, prepare_market
 from src.modules.engine.session_signing import verify_local_submission
 from stellarbot_app.wallet_operations import (
@@ -242,10 +242,11 @@ class PendingOperationJournal:
 
 
 class WalletOperationDialog(QDialog):
-    def __init__(self, parent, controller, kind, *, code="", issuer="", pool_id="", first="XLM", second="", selected_offer=None, quantity="", limit_price="", auto_place=False, market_order=None):
+    def __init__(self, parent, controller, kind, *, code="", issuer="", pool_id="", first="XLM", second="", selected_offer=None, quantity="", limit_price="", auto_place=False, market_order=None, reconcile_only=False):
         super().__init__(parent)
         self.controller, self.kind = controller, kind
         self.direct_order=kind in ("buy","sell")
+        self.reconcile_only=reconcile_only
         self.market_order=market_order
         if market_order is not None and (not self.direct_order or not isinstance(market_order,MarketIntent)):
             raise WalletOperationError("Invalid manual market intent.")
@@ -269,7 +270,7 @@ class WalletOperationDialog(QDialog):
                              "withdraw":"Withdraw liquidity","remove":"Remove unused trustline",
                              "remove_pool":"Remove empty pool-share trustline",
                              "buy":f"{self.order_type.title()} buy", "sell":f"{self.order_type.title()} sell", "amend":"Amend offer", "cancel":"Cancel offer"}[kind])
-        self.resize(820,720)
+        self.resize(580,440) if self.direct_order else self.resize(820,720)
         layout=QVBoxLayout(self)
         heading=QLabel(f"{self.network.upper()} · {self.account}")
         heading.setWordWrap(True)
@@ -361,8 +362,25 @@ class WalletOperationDialog(QDialog):
             # Standard Buy/Sell never exposes raw envelopes or signing prompts.
             for widget in (self.copy,self.signed,self.submit,self.local_submit):
                 widget.hide()
+            if auto_place or reconcile_only:
+                self.prepare.hide()
+                for field in self.fields.values():
+                    field.setReadOnly(True)
+                    form.labelForField(field).hide()
+                    field.hide()
+                if auto_place:
+                    price_display=(f"{market_order.price.ratio[0]}/{market_order.price.ratio[1]}"
+                                   if market_order is not None else limit_price)
+                    self.summary.setPlainText(
+                        f"{self.order_type.title()} {kind.upper()}\n"
+                        f"Base: {first}\nQuote: {second}\n"
+                        f"Quantity: {quantity}\nPrice (quote/base): {price_display}\n"
+                        "Checking ledger, reserves and spendable balance…")
+            if reconcile_only:
+                self.setWindowTitle("Check outstanding transaction")
+                notice.setText("Read-only ledger reconciliation. No new order can be placed here.")
             self.summary.setPlaceholderText("Order details, fees and ledger confirmation appear here.")
-            self.status.setText("Ready to place order.")
+            self.status.setText("No outstanding transaction found." if reconcile_only else "Ready to place order.")
         try:
             if self.key in self.registry:
                 tx_hash,expires=self.registry[self.key]
@@ -386,15 +404,22 @@ class WalletOperationDialog(QDialog):
 
     def _local_session(self):
         signer=getattr(self.controller,"signing_session",None)
-        if (signer is not None and self._current() and signer.permits(*self.key)
-                and (self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1")):
-            return signer
+        if signer is not None and self._current():
+            permit=getattr(signer,"permits_manual_order",None)
+            if self.direct_order and callable(permit) and permit(*self.key):
+                return signer
+            if (not self.direct_order and signer.permits(*self.key)
+                    and (self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1")):
+                return signer
         return None
 
     def _update_local_signing(self):
         signer=self._local_session()
         if self.direct_order:
             self.prepare.setEnabled(False)
+            if self.reconcile_only:
+                self.local_submit.setEnabled(False)
+                return
             # Do not unlock a prepared or outstanding transaction merely because
             # a new session appears. An explicit new click is required.
             if not self.busy and not self.attempted and self.prepared is None:
@@ -406,7 +431,7 @@ class WalletOperationDialog(QDialog):
                 if signer is None and not pending and self._current():
                     self.status.setText("Sign in with local signing enabled to place an order."
                         if self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1"
-                        else "Mainnet order placement is not enabled.")
+                        else "Sign in and authorize real Mainnet Buy / Sell for this session.")
             self.local_submit.setEnabled(False)
             return
         self.local_submit.setEnabled(bool(signer is not None and self.prepared is not None
@@ -440,7 +465,7 @@ class WalletOperationDialog(QDialog):
         self._update_local_signing()
 
     def _prepare(self):
-        if not self._current() or self.busy or self.attempted or (self.direct_order and self.prepared is not None):
+        if self.reconcile_only or not self._current() or self.busy or self.attempted or (self.direct_order and self.prepared is not None):
             return
         if self.direct_order:
             self._direct_signer=self._local_session()
@@ -516,7 +541,8 @@ class WalletOperationDialog(QDialog):
 
     def _submission_ready(self):
         return (self._current() and self.prepared is not None and not self.busy and not self.attempted
-                and (self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1"))
+                and (self._local_session() is not None if self.direct_order else
+                     self.network!="mainnet" or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS")=="1"))
 
     def _confirm(self, local=False):
         return QMessageBox.question(self,"Confirm network submission",
@@ -541,9 +567,9 @@ class WalletOperationDialog(QDialog):
         try:
             if self.market_order is not None:
                 signed=signer.sign_market(self.prepared,self.market_order)
+            elif self.direct_order:
+                signed=signer.sign_limit(self.prepared,self._direct_terms)
             else:
-                if self.direct_order:
-                    verify_limit_intent(self.prepared,*self._direct_terms)
                 signed=signer.sign_reviewed(self.prepared,self.kind)
         except WalletOperationError as exc:
             self.status.setText(str(exc))
@@ -586,12 +612,14 @@ class WalletOperationDialog(QDialog):
         self.status.setText("Submitting order and checking the ledger. Do not retry."
                             if self.direct_order else "Checking exact signed envelope and ledger. Do not retry.")
         def submit_then_observe():
+            if self.direct_order:
+                signer.submit_manual_order(prepared,signed,terms=self._direct_terms,intent=self.market_order,
+                                           current=lambda: self._current() and self._local_session() is signer)
+                return observe_execution(prepared.network,prepared.account,prepared.tx_hash,prepared.expires)
             if signer is not None:
                 # No key is passed to the provider; verify fresh authority and
                 # sequence, then check revocation again before any POST.
                 verify_local_submission(prepared)
-                if self.market_order is not None:
-                    self.market_order.validate()
                 if self._local_session() is not signer:
                     raise WalletOperationError("Signing session changed. No submission made; reconcile the hash.")
             if not self._current():

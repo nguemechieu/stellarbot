@@ -59,7 +59,10 @@ class Login(QtWidgets.QFrame):
         self.secret_key_entry = QLineEdit(self)
         self.password_toggle_btn = QPushButton("Show", self)
         self.remember_me = QCheckBox("Remember Me", self)
-        self.signing_opt_in = QCheckBox("Enable local signing for 15 minutes", self)
+        self.signing_opt_in = QCheckBox("Enable trading with local signing (15 minutes)", self)
+        self.mainnet_order_opt_in = QCheckBox("Allow real Mainnet Buy / Sell orders for this session", self)
+        self.mainnet_order_opt_in.setAccessibleName("Authorize real Mainnet manual orders")
+        self.mainnet_order_opt_in.setToolTip("Only your explicit Place Order click may submit a funded manual order. Not bot authority.")
         self.login_button = QPushButton("Login", self)
         self.create_account_button = QPushButton("Create New Account", self)
         self.network_status_label = QLabel("Select a network and sign in.", self)
@@ -99,7 +102,7 @@ class Login(QtWidgets.QFrame):
         branding.addLayout(heading)
         branding.addStretch()
         layout.addLayout(branding)
-        layout.addWidget(label("Connect your public address, or opt in to local signing for this session. Keys are never saved."))
+        layout.addWidget(label("Sign in with a public address for watch-only access, or authorize trading with your matching secret. Keys are never saved."))
         form=QtWidgets.QFormLayout()
         form.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
         self.account_id_entry.setPlaceholderText("Public account address (G…)")
@@ -117,6 +120,10 @@ class Login(QtWidgets.QFrame):
         self.remember_me.setChecked(self.settings.get("remember_me",False))
         form.addRow(self.remember_me)
         form.addRow(self.signing_opt_in)
+        form.addRow(self.mainnet_order_opt_in)
+        self.network.currentTextChanged.connect(self._sync_trading_options)
+        self.signing_opt_in.toggled.connect(self._sync_trading_options)
+        self._sync_trading_options()
         layout.addLayout(form)
         self.login_button.clicked.connect(self._login)
         self.account_id_entry.returnPressed.connect(self._login)
@@ -131,7 +138,7 @@ class Login(QtWidgets.QFrame):
             status.setTextFormat(QtCore.Qt.TextFormat.PlainText)
             layout.addWidget(status)
         self.info_label.hide()
-        layout.addWidget(label("Local signing requires consent and confirmation for every transaction; expires after 15 minutes or logout. No key is stored on disk. Never reuse a previously exposed seed."))
+        layout.addWidget(label("Manual trading requires an active authorized session and your Place Order click. Mainnet spends real assets; limit offers may remain open after logout. Other wallet operations and bots have separate controls. Signing expires after 15 minutes or logout."))
         row=QtWidgets.QHBoxLayout()
         row.addStretch()
         row.addWidget(card,5)
@@ -144,6 +151,13 @@ class Login(QtWidgets.QFrame):
     # ------------------------------------------------------------------
     # Restore Saved Settings
     # ------------------------------------------------------------------
+    def _sync_trading_options(self, *_):
+        eligible = self.network.currentText()=="mainnet" and self.signing_opt_in.isChecked()
+        self.mainnet_order_opt_in.setVisible(self.network.currentText()=="mainnet")
+        self.mainnet_order_opt_in.setEnabled(eligible and self._worker is None)
+        if not eligible:
+            self.mainnet_order_opt_in.setChecked(False)
+
     def _restore_settings(self) -> None:
         if acc := self.settings.get("account_id"):
             self.account_id_entry.setText(acc)
@@ -175,7 +189,7 @@ class Login(QtWidgets.QFrame):
                 if keypair.public_key != account:
                     raise ValueError
                 if self.signing_opt_in.isChecked():
-                    self._pending_signer = SessionSigner(keypair,network,account)
+                    self._pending_signer = SessionSigner(keypair,network,account,mainnet_manual=self.mainnet_order_opt_in.isChecked())
             except Exception:
                 self._update_info("The supplied key does not match this public account.", "red")
                 return
@@ -187,6 +201,7 @@ class Login(QtWidgets.QFrame):
         self.network.setEnabled(False)
         self.remember_me.setEnabled(False)
         self.signing_opt_in.setEnabled(False)
+        self.mainnet_order_opt_in.setEnabled(False)
         self.network_status_label.setText("Checking selected Stellar network…")
         self._worker = AccountWorker(self._fetch, account, network)
         self._worker.signals.finished.connect(self._complete_login)
@@ -198,6 +213,7 @@ class Login(QtWidgets.QFrame):
         for widget in (self.login_button, self.account_id_entry, self.secret_key_entry,
                        self.network, self.remember_me, self.signing_opt_in):
             widget.setEnabled(True)
+        self._sync_trading_options()
         signer,self._pending_signer=self._pending_signer,None
         if error:
             if signer is not None:

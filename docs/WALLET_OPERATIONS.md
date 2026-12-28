@@ -27,8 +27,8 @@ The Liquidity Pool frame opens Create / add liquidity. These are separate from S
    the local pending-operation journal persists only the public account/network, hash and expiry across desktop restarts. Use a single application instance per account.
 
 Testnet is available for controlled validation. Mainnet unsigned XDR can be prepared
-and submitted externally by the user. App-side mainnet submission requires an
-explicit operator setting before starting the desktop:
+and submitted externally by the user. App-side Mainnet submission for these
+non-placement wallet and offer-management operations requires an explicit operator setting before starting the desktop:
 
 `$env:STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS = "1"`
 
@@ -68,12 +68,12 @@ is required and is not claimed here.
 
 ## Sign in once (optional)
 
-At login, enter the matching secret and check **Enable local signing for 15 minutes**.
+At login, enter the matching secret and check **Enable trading with local signing (15 minutes)**. Manual Mainnet Buy/Sell additionally requires **Allow real Mainnet Buy / Sell orders for this session**; this explicit consent authorizes no other operation and expires with the signer. No environment variable is needed for that manual order path.
 The header shows time remaining; **Lock signing** immediately revokes it.
 Expiry, logout, and account/network changes revoke authority. Trustline, pool,
 limit-offer amendment and cancellation workflows retain a separate confirmation
 of each reviewed hash. For placing a new limit Buy/Sell, follow the installed
-version's [DEX order guide](DEX_ORDERS.md): the RC3 candidate makes the deliberate
+version's [DEX order guide](DEX_ORDERS.md): the RC5 candidate makes the deliberate
 Place click the authorization and keeps transaction serialization internal. A
 fresh account sequence and master-key threshold check occurs before local
 submission. Multisignature or unsupported operations require an external wallet.
