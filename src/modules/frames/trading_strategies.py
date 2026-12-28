@@ -9,7 +9,7 @@ class TradingStrategies(QFrame):
         super().__init__(parent)
         self.controller = controller
         layout = style_layout(self)
-        header(layout,"Trading strategies","Your existing MACD/RSI bot · research-only until wallet execution is independently verified.")
+        header(layout,"Trading strategies","Original MACD/RSI strategy · research or separately authorized automated trading.")
         layout.addWidget(label("MACD (12, 26, 9) + RSI (14)", "sectionTitle"))
         layout.addWidget(label("BUY: MACD above signal and RSI below 30. SELL research signal: MACD below signal and RSI above 70. Completed one-hour candles; exact issuer-qualified pairs."))
         self.status = label("Stopped","workspaceStatus")
@@ -23,6 +23,8 @@ class TradingStrategies(QFrame):
             actions.addWidget(button)
         actions.addStretch()
         layout.addLayout(actions)
+        self.automate_button=secondary("Authorize trading bot…",controller.configure_automated_bot)
+        layout.addWidget(self.automate_button)
         layout.addWidget(label("Evidence from the latest paper experiment","sectionTitle"))
         self.performance = label("No experiment yet; historical returns and success rates are not invented.")
         layout.addWidget(self.performance)
@@ -48,6 +50,7 @@ class TradingStrategies(QFrame):
         running=bool(bot and bot.running)
         self.start_button.setEnabled(bool(bot and not running))
         self.stop_button.setEnabled(running)
+        self.automate_button.setEnabled(bool(bot and not running and not self.controller.offline and self.controller.signing_remaining()))
         state=self.controller.server_msg
         status_message(self.status,f"{state.get('status','STOPPED')} · {state.get('message','Research only')}",
                        "ready" if running else "idle")

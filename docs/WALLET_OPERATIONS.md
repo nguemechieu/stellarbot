@@ -76,6 +76,6 @@ manual trustline, pool and limit-offer dialogs use the same session, with a
 separate confirmation of each reviewed hash. A fresh account sequence and
 master-key threshold check occurs before local submission. Multisignature or
 unsupported operations require an external wallet. Nothing is automatically
-submitted or retried. Payment review and automated bots remain non-executing.
+submitted or retried. Payment review remains non-executing. The separate optional [automated bot mandate](BOT_EXECUTION.md) permits bounded direct conversions without individual confirmations, only after specific start authorization.
 The private key is in process memory only, not a guarantee against malware,
 memory dumps or swap. Use a trusted external wallet for substantial funds.

@@ -32,6 +32,9 @@ with zipfile.ZipFile(wheel) as z:
                      "stellarbot_app/execution_monitor.py",
                      "src/modules/frames/execution_monitor_dialog.py",
                      "src/modules/frames/dex_terminal_panels.py",
+                     "src/modules/frames/bot_mandate_dialog.py",
+                     "src/modules/engine/bot_execution.py",
+                     "src/modules/engine/session_signing.py",
                      "src/modules/frames/market_intelligence_dialog.py",
                      "src/modules/frames/portfolio_exposure.py"):
         assert required in names, required

@@ -23,8 +23,8 @@ The displayed pair uses token symbols; the order review displays the full issuer
   counterparties between preparation and inclusion. Stellar does not provide an atomic
   compare-and-swap on an offer's previous remaining quantity.
 
-Market orders, path-payment routing, automatic live bots, independent fill-level
-reconciliation and continuous streaming market depth are not enabled by this change.
+Manual market orders, arbitrary path-payment routing, independent fill-level
+reconciliation and continuous streaming market depth are not enabled by this change. See [automated bot execution](BOT_EXECUTION.md) for the separate bounded direct-conversion workflow.
 The order book retains its existing asynchronous periodic refresh.
 
 References:

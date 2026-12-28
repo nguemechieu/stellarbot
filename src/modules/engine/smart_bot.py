@@ -69,6 +69,7 @@ class SmartBot:
         self.logger = self._setup_logger()
         self.running = False
         self.test_mode = True
+        self.automation = None
         self.interval_seconds = 60
         self.resolution = 3600000  # 1h
 
@@ -231,6 +232,14 @@ class SmartBot:
     # START/STOP
     # ===============================================================
     def start(self):
+        self._start(None)
+
+    def start_automation(self, executor):
+        # Entry point requires an explicitly scoped executor; never auto-upgrade
+        # a research run into a live run.
+        self._start(executor)
+
+    def _start(self, executor):
         with self._lock:
             if self._session_closed.is_set():
                 raise RuntimeError("Account session closed.")
@@ -239,15 +248,21 @@ class SmartBot:
             if self.buying is None:
                 raise RuntimeError("No issuer-qualified credit asset is available.")
             self._stop_event.clear()
+            if executor is not None and not executor.active():
+                raise RuntimeError("No current automated trading authorization.")
+            self.automation=executor
+            self.test_mode=executor is None
             self.running = True
-            self._status("RUNNING", "Research only — no orders will be placed")
+            self._status("RUNNING", "Research only — no orders will be placed" if executor is None else
+                         "Authorized bot · bounded direct conversions · no resting orders")
             self.thread = threading.Thread(target=self._run_loop, daemon=True)
             self.thread.start()
 
     def stop(self):
         self._stop_event.set()
         self.running = False
-        self._status("STOPPED", "Research stopped; no signing authority")
+        self._status("STOPPED", "Bot stopped; no new automated transactions" if self.automation else
+                     "Research stopped; no signing authority")
 
     def _status(self, status, message):
         if getattr(self.controller, "bot", None) is self:
@@ -257,10 +272,21 @@ class SmartBot:
     # MAIN LOOP
     # ===============================================================
     def _run_loop(self):
-        """Preserve the original MACD/RSI rules as read-only signal research."""
+        """Run original MACD/RSI signals; only an explicit live mandate may execute."""
+        executor=self.automation
+        final_status, final_message="STOPPED","Research stopped; no orders submitted"
+        if executor is not None:
+            final_message="Automated bot stopped; inspect transaction history if any operation was submitted."
         try:
             while not self._stop_event.is_set():
-                pairs = self._create_trading_pairs()
+                if executor is not None:
+                    if not executor.active():
+                        final_message="Automation expired, stopped, or its risk budget was exhausted."
+                        break
+                    from stellarbot_app.wallet_operations import parse_asset
+                    pairs=[(parse_asset(executor.mandate.base),parse_asset(executor.mandate.quote))]
+                else:
+                    pairs = self._create_trading_pairs()
                 labels = pair_labels(pairs)
                 if len(pairs)>20:
                     self._status("DEGRADED", "Research scan capped at 20 account markets per cycle")
@@ -272,7 +298,8 @@ class SmartBot:
                         self._status("DEGRADED", "Insufficient completed research candles")
                         continue
                     self._apply_indicators(df)
-                    pair = f"{base.code}/{quote.code}:{quote.issuer}"
+                    from stellarbot_app.market_watchlist import pair_text
+                    pair = "/".join(pair_text((base,quote)))
                     market_label = labels[pair_key((base, quote))]
                     signal = self._generate_signal(df, pair)
                     if not self._stop_event.is_set():
@@ -280,13 +307,34 @@ class SmartBot:
                             self.latest_signals[pair] = {"market": pair, "market_label": market_label, "price": str(df.iloc[-1]["close"]), "rsi": str(df.iloc[-1]["RSI"]), "macd": str(df.iloc[-1]["MACD"]), "signal": signal["side"] if signal else "HOLD", "observed_at": datetime.now().astimezone().isoformat()}
                             observations = list(self.latest_signals.values())
                         self.records.ready("analysis", observations)
-                        self._status("RUNNING", f"Research signal: {signal['side'] if signal else 'HOLD'} · {market_label}")
+                        self._status("RUNNING", f"{'Bot' if executor else 'Research'} signal: {signal['side'] if signal else 'HOLD'} · {market_label}")
+                        if executor is not None and signal:
+                            # Only the newest completed candle is authorized.
+                            candle=int(df.iloc[-1]["open_time"])
+                            prepared,state=executor.run(signal["side"],candle,signal["price"])
+                            if prepared is not None:
+                                self._record_trade(pair,signal["side"],executor.mandate.quantity,
+                                    str(signal["price"]),prepared.tx_hash,state)
+                                self.refresh_public_records()
+                                self._status("RUNNING",f"Bot conversion {state} · {market_label}")
+                    if executor is not None and not executor.active():
+                        break
+                if executor is not None and not executor.active():
+                    final_message="Automation expired, stopped, or its risk budget was exhausted."
+                    break
                 self._stop_event.wait(self.interval_seconds)
-        except Exception:
-            self._status("DEGRADED", "Research data unavailable")
+        except Exception as exc:
+            if executor is not None:
+                from stellarbot_app.wallet_operations import WalletOperationError
+                final_status="BLOCKED"
+                final_message=str(exc) if isinstance(exc,WalletOperationError) else "Automated execution unavailable; review pending transaction status."
+            else:
+                final_message="Research stopped: data unavailable"
         finally:
             self.running = False
-            self._status("STOPPED", "Research stopped; no orders submitted")
+            self.automation=None
+            self.test_mode=True
+            self._status(final_status, final_message)
 
     # ===============================================================
     # STRATEGY
