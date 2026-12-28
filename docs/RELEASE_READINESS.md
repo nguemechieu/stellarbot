@@ -1,4 +1,4 @@
-# Release candidate 1.1.0rc5
+# Release candidate 1.1.0rc6
 
 | Feature | State |
 |---|---|
