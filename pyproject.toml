@@ -7,7 +7,7 @@ name = "stellarbot"
 version = "1.1.0rc1"
 description = "Stellar account monitoring and trading research desktop application"
 readme = "README.md"
-requires-python = ">=3.15"
+requires-python = ">=3.11,<3.14"
 license = "Apache-2.0"
 authors = [{name = "Noel M Nguemechieu"}]
 dependencies = [
