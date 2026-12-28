@@ -1,151 +1,123 @@
-import os
-import requests
-from PySide6 import QtCore, QtWidgets
-from PySide6.QtCore import QTimer, QRunnable, QThreadPool, Slot
-from PySide6.QtWidgets import QFrame, QVBoxLayout, QLabel
+"""Original Forex News workspace with multiple public headline providers."""
+from datetime import datetime, timezone
+from time import monotonic
 
-import logging
-logger = logging.getLogger(__name__)
-from src.modules.frames.workspace_ui import WORKSPACE_STYLE, header, label, secondary, status_message
+from PySide6.QtCore import QTimer, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QHeaderView, QLineEdit, QTableWidget, QTableWidgetItem
 
-
-# ----------------------------------------------------------------------
-# 🧵 Background Worker for Fetching News
-# ----------------------------------------------------------------------
-class NewsSignals(QtCore.QObject):
-    finished = QtCore.Signal(object)
+from src.modules.frames.workspace_ui import LatestQuery, header, label, secondary, status_message, style_layout
+from stellarbot_app.news import PROVIDERS, fetch_news, ordered_headlines
 
 
-class NewsFetcher(QRunnable):
-    """Runs the news API call in a background thread."""
-
-    def __init__(self, callback):
-        super().__init__()
-        self.signals = NewsSignals()
-        self.signals.finished.connect(callback)
-        self.api_key = os.environ.get("STELLARBOT_NEWSDATA_API_KEY", "")  # replace with your NewsData.io API key
-        self.endpoint = f"https://newsdata.io/api/1/news?apikey={self.api_key}&q=forex%20market&language=en"
-
-    def run(self):
-        """Fetch forex news in background."""
-        if not self.api_key:
-            return
-        try:
-            response = requests.get(self.endpoint, timeout=10, allow_redirects=False)
-            if response.status_code == 200:
-                data = response.json()
-                articles = [
-                    {
-                        "title": a.get("title", "No Title"),
-                        "source": a.get("source_id", "Unknown"),
-                        "time": a.get("pubDate", "—"),
-                    }
-                    for a in data.get("results", [])[:10]
-                ]
-                self.signals.finished.emit(articles)
-            else:
-                logger.error(f"❌ News API error: {response.status_code}")
-                self.signals.finished.emit([])
-        except Exception as e:
-            logger.error("News request failed")
-            self.signals.finished.emit([])
-
-
-# ----------------------------------------------------------------------
-# 📰 Forex News Dashboard
-# ----------------------------------------------------------------------
 class ForexNews(QFrame):
-    """Live Forex News display panel with background API refresh."""
-
     def __init__(self, parent=None, controller=None):
         super().__init__(parent)
         self.controller = controller
-        self.logger = getattr(controller, "logger", logger)
-        self.bot = getattr(controller, "bot", None)
-        self.thread_pool = QThreadPool.globalInstance()
-        self.news_data = []
+        self._cache = {}
+        self._states = {}
+        self._last_refresh = None
+        self._last_request = None
         self._pending = False
-
-        # Styling and layout
-        self.setWindowTitle("Forex News")
-        self.setObjectName("workspaceBackdrop")
-
-        self.main_layout = QVBoxLayout(self)
-        self.main_layout.setContentsMargins(20, 18, 20, 18)
-        self.main_layout.setSpacing(6)
-
-        header(self.main_layout,"Market news","Provider-sourced headlines · no generated trading recommendations.")
-        self.main_layout.addWidget(secondary("Refresh news",self.update_news))
-
-        self.status_label = label("Fetching latest news…","workspaceStatus")
+        self.query = LatestQuery(self)
+        self.query.ready.connect(self._on_news_fetched)
+        self.main_layout = style_layout(self)
+        header(self.main_layout, "Market news", "Stellar, crypto and monetary policy · source-linked headlines.")
+        controls = QHBoxLayout()
+        self.provider = QComboBox()
+        self.provider.addItem("All providers", None)
+        for key, name in PROVIDERS.items():
+            self.provider.addItem(name, key)
+        self.provider.currentIndexChanged.connect(self._refresh_ui)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Filter headlines, e.g. Stellar, USDC, XLM")
+        self.search.textChanged.connect(self._refresh_ui)
+        self.refresh_button = secondary("Refresh news", self.update_news)
+        controls.addWidget(self.provider)
+        controls.addWidget(self.search, 1)
+        controls.addWidget(self.refresh_button)
+        self.main_layout.addLayout(controls)
+        self.provider_status = label("Provider availability pending")
+        self.provider_status.setWordWrap(True)
+        self.main_layout.addWidget(self.provider_status)
+        self.status_label = label("Awaiting headlines", "workspaceStatus")
         self.main_layout.addWidget(self.status_label)
-
-        self.news_labels = []
-
-        # Timer setup (auto refresh every 2 minutes)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Published UTC", "Source", "Headline", "Status"])
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setAlternatingRowColors(True)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setWordWrap(True)
+        self.table.cellDoubleClicked.connect(self._open_article)
+        self.main_layout.addWidget(self.table, 1)
+        self.main_layout.addWidget(label("Double-click a headline to open the publisher. Provider delays may apply."))
         self.update_timer = QTimer(self)
-        self.update_timer.setInterval(120_000)
+        self.update_timer.setInterval(20 * 60 * 1000)
         self.update_timer.timeout.connect(self.update_news)
         self.update_timer.start()
-
-        # Initial fetch
         self.update_news()
 
-    # ------------------------------------------------------------------
-    # 🔄 News Fetching
-    # ------------------------------------------------------------------
     def update_news(self):
-        """Trigger background news fetch."""
-        if getattr(self.controller, "offline", False) or not os.environ.get("STELLARBOT_NEWSDATA_API_KEY"):
-            self.status_label.setText("News provider not configured.")
+        if getattr(self.controller, "offline", False):
+            status_message(self.status_label, "Offline mode · no news requests", "idle")
             return
         if self._pending:
             return
-        self._pending=True
-        status_message(self.status_label,"Refreshing provider headlines…","loading")
-        fetcher = NewsFetcher(self._on_news_fetched)
-        self.thread_pool.start(fetcher)
+        if self._last_request is not None and monotonic()-self._last_request < 60:
+            status_message(self.status_label, "Refresh limited to once per minute", "idle")
+            return
+        self._last_request = monotonic()
+        self._pending = True
+        self.refresh_button.setEnabled(False)
+        status_message(self.status_label, "Refreshing provider headlines…", "loading")
+        self.query.submit(fetch_news)
 
-    @Slot(object)
-    def _on_news_fetched(self, articles):
-        """Callback after background fetch."""
-        self._pending=False
-        if not articles:
-            # fallback to controller.bot.news_data if API failed
-            self.logger.warning("⚠️ No news from API, using cached bot data.")
-            self.news_data = getattr(self.bot, "news_data", [])
-            if not self.news_data:
-                self.status_label.setText("⚠️ No news available.")
-                return
+    def _on_news_fetched(self, results, error):
+        self._pending = False
+        self.refresh_button.setEnabled(True)
+        if error or results is None:
+            self._states = {provider: "Unavailable" for provider in PROVIDERS}
         else:
-            self.news_data = articles
-            self.logger.info(f"✅ Loaded {len(articles)} forex news articles.")
-            self.status_label.setText("✅ News updated successfully!")
-
+            self._last_refresh = datetime.now(timezone.utc)
+            for result in results:
+                self._states[result.provider] = result.state
+                if result.state in ("Ready", "No headlines"):
+                    self._cache[result.provider] = result.articles
+                elif result.state in ("Disabled", "API key required"):
+                    self._cache.pop(result.provider, None)
         self._refresh_ui()
 
-    # ------------------------------------------------------------------
-    # 🧱 UI Refresh
-    # ------------------------------------------------------------------
-    def _refresh_ui(self):
-        """Rebuild visible news list."""
-        # Clear old labels
-        for lbl in self.news_labels:
-            self.main_layout.removeWidget(lbl)
-            lbl.deleteLater()
-        self.news_labels.clear()
+    def _refresh_ui(self, *_):
+        provider = self.provider.currentData()
+        term = self.search.text().strip().casefold()
+        items = ordered_headlines(a for key, articles in self._cache.items()
+            if provider is None or provider == key for a in articles
+            if not term or term in (a.title+" "+a.source).casefold())
+        self.table.setRowCount(len(items))
+        for index, article in enumerate(items):
+            stale = self._states.get(article.provider) != "Ready"
+            values = (article.published.strftime("%Y-%m-%d %H:%M") if article.published else "Unknown",
+                      article.source, article.title, "Cached" if stale else "Observed")
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                item.setToolTip(value)
+                if column == 2:
+                    item.setData(Qt.ItemDataRole.UserRole, article.url)
+                self.table.setItem(index, column, item)
+        self.table.resizeRowsToContents()
+        self.provider_status.setText(" · ".join(f"{name}: {self._states.get(key, 'Pending')}" for key, name in PROVIDERS.items()))
+        if self._pending:
+            return
+        if getattr(self.controller, "offline", False):
+            return
+        ready = any(state in ("Ready", "No headlines") for state in self._states.values())
+        updated = self._last_refresh.strftime("%H:%M UTC") if self._last_refresh else "not completed"
+        status_message(self.status_label, f"{len(items)} headlines · last provider refresh: {updated}",
+                        "ready" if ready else "unavailable")
 
-        # Display updated news
-        for news in self.news_data[:10]:
-            title = news.get("title", "Untitled")
-            source = news.get("source", "Unknown")
-            time_str = news.get("time", "—")
-
-            lbl = label(f"{title}\n{time_str} | {source}")
-            lbl.setWordWrap(True)
-            lbl.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
-            lbl.setStyleSheet("background:#142337; border:1px solid #31465D; border-radius:8px; padding:12px;")
-            self.main_layout.addWidget(lbl)
-            self.news_labels.append(lbl)
-
-
+    def _open_article(self, row, _column):
+        item = self.table.item(row, 2)
+        if item:
+            QDesktopServices.openUrl(QUrl(item.data(Qt.ItemDataRole.UserRole)))

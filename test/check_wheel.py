@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import venv
 import zipfile
+from packaging.specifiers import SpecifierSet
 
 root = Path(__file__).resolve().parents[1]
 wheel, = (root / "dist").glob("*.whl")
@@ -17,7 +18,8 @@ with zipfile.ZipFile(wheel) as z:
     names = z.namelist()
     metadata_name, = [name for name in names if name.endswith(".dist-info/METADATA")]
     metadata = BytesParser().parsebytes(z.read(metadata_name))
-    assert metadata["Requires-Python"] == project["requires-python"] == ">=3.11,<3.14"
+    expected_python = SpecifierSet(">=3.11,<3.14")
+    assert SpecifierSet(metadata["Requires-Python"]) == SpecifierSet(project["requires-python"]) == expected_python
     assert qt_requirement in [requirement.replace(" ", "") for requirement in metadata.get_all("Requires-Dist", [])]
     assert "stellarbot.py" in names
     assert "stellarbot_app/watch_account.py" in names

@@ -193,7 +193,8 @@ class RecordPanel(QFrame):
         for index, (raw, rendered) in enumerate(rows):
             for col, value in enumerate(rendered):
                 item = QTableWidgetItem(value)
-                item.setToolTip(value)
+                tooltip = self.columns[col][2](raw) if len(self.columns[col]) > 2 else value
+                item.setToolTip(value_text(tooltip))
                 if col == 0:
                     item.setData(Qt.UserRole, deepcopy(raw))
                 self.table.setItem(index, col, item)

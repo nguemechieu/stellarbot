@@ -7,7 +7,7 @@ class TradingAnalysis(RecordPanel):
         super().__init__(parent, controller, title="Market analysis",
             subtitle="Versioned SmartBot MACD/RSI observations · completed candles only; signals are research, not orders.",
             resource="analysis", columns=[
-                ("Exact market",lambda r:r.get("market")), ("Last completed close",lambda r:r.get("price")),
+                ("Market",lambda r:r.get("market_label",r.get("market")),lambda r:r.get("market")), ("Last completed close",lambda r:r.get("price")),
                 ("RSI",lambda r:r.get("rsi")), ("MACD",lambda r:r.get("macd")),
                 ("Research signal",lambda r:r.get("signal")), ("Observed at",lambda r:r.get("observed_at")),
             ])

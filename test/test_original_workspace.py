@@ -220,3 +220,37 @@ def test_existing_macd_rsi_rules_continue_to_evaluate(workspace, monkeypatch):
     assert bot._generate_signal(eligible, "XLM/TEST")["side"] == "BUY"
     with pytest.raises(RuntimeError):
         bot.execute_trade({"side": "BUY"})
+
+
+def test_pair_selectors_hide_issuer_but_keep_exact_assets(workspace):
+    from PySide6.QtCore import Qt
+    from src.modules.frames.charts import Charts
+    from src.modules.frames.orderbook_frame import OrderBookFrame
+
+    app, window = workspace
+    issuer2 = Keypair.from_raw_ed25519_public_key(bytes([3]) * 32).public_key
+    window.open_account(AccountSnapshot(ACCOUNT, "testnet", 1, datetime.now(timezone.utc), (
+        Balance("XLM", "", Decimal("5"), None, "native"),
+        Balance("USDC", ISSUER, Decimal("2"), True, "credit_alphanum4"),
+        Balance("USDC", issuer2, Decimal("3"), True, "credit_alphanum4"),
+    )))
+    home = window.current_frame
+    home.tab_widget.setCurrentIndex(list(FRAME_MODULES).index("OrderBook"))
+    app.processEvents()
+    orderbook = home.tab_widget.currentWidget().findChild(OrderBookFrame)
+    assert orderbook is not None
+    selector = orderbook.pair_selector
+    assert {selector.itemText(i) for i in range(selector.count())} == {"XLM/USDC · 1", "XLM/USDC · 2"}
+    assert {selector.itemData(i)[1].issuer for i in range(selector.count())} == {ISSUER, issuer2}
+    for i in range(selector.count()):
+        assert selector.itemData(i)[1].issuer in selector.itemData(i, Qt.ItemDataRole.ToolTipRole)
+    home.tab_widget.setCurrentIndex(list(FRAME_MODULES).index("DexCharting"))
+    app.processEvents()
+    charts = home.tab_widget.currentWidget().findChild(Charts)
+    assert charts is not None
+    assert {charts.assets_combobox2.itemText(i) for i in range(2)} == {"USDC · 1", "USDC · 2"}
+    charts.assets_combobox2.setCurrentIndex(1)
+    charts.add_chart()
+    assert charts.notebook.count() == 2
+    assert {charts.notebook.tabText(i) for i in range(2)} == {"XLM/USDC · 1 · candle", "XLM/USDC · 2 · candle"}
+    assert {charts.notebook.widget(i).pair_key[3] for i in range(2)} == {ISSUER, issuer2}
