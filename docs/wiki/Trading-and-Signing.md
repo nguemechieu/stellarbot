@@ -1,0 +1,36 @@
+# Trading and signing
+
+[Documentation home](Home.md)
+
+## Distinguish the execution modes
+
+| Mode | Authority | Current release boundary |
+| --- | --- | --- |
+| Public account / market viewing | Public address only | Read-only; no wallet authority |
+| Paper research | Local complete candle dataset | Simulation, no order submission |
+| Manual Classic DEX buy/sell | Explicit local signing session or version-specific supported external wallet workflow | Exact issuer-qualified funded limit offers; ledger receipt not fill proof |
+| Classic wallet / offer-management operations | Separate review, explicit submission | Trustlines, supported liquidity pool and offer operations only |
+| Automated Classic spot conversions | Separate bounded mandate plus active local signer | Testnet validation pending; Mainnet explicitly disabled by default |
+
+## Optional short-lived signer
+
+At login, a matching secret plus **Enable local signing for 15 minutes** authorizes a scoped software signer in process memory. A public login or a bare key match without opt-in does not authorize signing. The private key is not stored in settings or sent to the provider. This is not hardware-backed storage or guaranteed memory erasure; malware, swap and crash dumps can expose process state. Keep wallet administration outside the app, and use a trusted independent wallet for substantial funds.
+
+- Keep Testnet and Mainnet separate. Never test with customer or production assets.
+- Lock signing, logout, expiry and account/network changes revoke new signing and stop bot execution.
+- Already transmitted transactions and existing resting limit offers can still settle or fill after revocation. Reconcile them independently.
+- Never upload or paste secrets into a review screen, ticket, GitHub, or support chat.
+
+## Order placement
+
+See the [DEX orders guide](../DEX_ORDERS.md) for behavior on the installed release. The RC3 candidate adds a direct workflow: choose the exact pair and side, enter quantity and limit price, then click **Place limit Buy/Sell**. The click authorizes only those terms, with internal envelope construction, signing and checks. No raw XDR entry or second confirmation is shown in this flow. This does not activate Mainnet, waive signing, guarantee a fill or make unsupported multisignature operations locally executable. Non-order wallet operations retain their separate review controls.
+
+A ledger success can mean a limit offer was placed, partially filled, or fully filled; verify Active Offers, Trade History and account balances. Never repeat an uncertain submission to force execution.
+
+## Bot mandate
+
+Use the separate **Authorize trading bot** dialog when intentionally testing the bot. Select one exact issuer-qualified market, fixed base amount, maximum quote per conversion, 1–100 bps spread/slippage, 1–5 attempts and a duration within the current signing session. The bot may act within the mandate without confirmation on each order. It uses bounded direct Classic self-conversions, not persistent resting offers, shorting or leverage. Stop or lock signing to prevent new sends.
+
+Mainnet manual submission requires the explicit owner setting `STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS=1`; Mainnet bot requires that plus `STELLARBOT_ENABLE_MAINNET_BOT=1`. Both remain off by default. They are release launch controls, not customer credentials or substitutes for security, compliance, eligibility and explicit wallet authorization. Do not enable them until the controlled Testnet lifecycle and independent security gates pass.
+
+See [Bot execution](../BOT_EXECUTION.md), [Execution monitor](../EXECUTION_MONITOR.md), [Wallet operations](../WALLET_OPERATIONS.md) and [Security](../../SECURITY.md).

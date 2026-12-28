@@ -1,8 +1,7 @@
 # Wallet-authorized trustlines and Stellar Classic liquidity pools
 
 The Account Assets and Market Assets frames now open an Add trustline dialog.
-The Liquidity Pool frame opens Create / add liquidity. These are separate from
-SmartBot's research-only order execution. Public login grants no signing authority.
+The Liquidity Pool frame opens Create / add liquidity. These are separate from SmartBot's default paper research and its optional bounded execution mandate. Public login grants no signing authority.
 
 1. Select a network and public account. Enter exact credit asset code and issuer,
    or native XLM for a pool reserve. For trustlines choose a positive limit.
@@ -71,11 +70,13 @@ is required and is not claimed here.
 
 At login, enter the matching secret and check **Enable local signing for 15 minutes**.
 The header shows time remaining; **Lock signing** immediately revokes it.
-Expiry, logout, and account/network changes revoke authority. All supported
-manual trustline, pool and limit-offer dialogs use the same session, with a
-separate confirmation of each reviewed hash. A fresh account sequence and
-master-key threshold check occurs before local submission. Multisignature or
-unsupported operations require an external wallet. Nothing is automatically
-submitted or retried. Payment review remains non-executing. The separate optional [automated bot mandate](BOT_EXECUTION.md) permits bounded direct conversions without individual confirmations, only after specific start authorization.
+Expiry, logout, and account/network changes revoke authority. Trustline, pool,
+limit-offer amendment and cancellation workflows retain a separate confirmation
+of each reviewed hash. For placing a new limit Buy/Sell, follow the installed
+version's [DEX order guide](DEX_ORDERS.md): the RC3 candidate makes the deliberate
+Place click the authorization and keeps transaction serialization internal. A
+fresh account sequence and master-key threshold check occurs before local
+submission. Multisignature or unsupported operations require an external wallet.
+No operation is automatically retried. Payment review remains non-executing. The separate optional [automated bot mandate](BOT_EXECUTION.md) permits bounded direct conversions without individual confirmations, only after specific start authorization.
 The private key is in process memory only, not a guarantee against malware,
 memory dumps or swap. Use a trusted external wallet for substantial funds.
