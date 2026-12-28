@@ -1,0 +1,21 @@
+# StellarBot architecture and release boundaries
+
+## Supported application
+
+The installed `stellarbot` command has two independent paths:
+
+- **Desktop monitor:** `stellarbot_app.watch_account` uses PySide6 and the public-account service. Only a public Stellar account address is accepted. Testnet is the default; Mainnet public observation is read-only. Requests are bounded and redirects refused; account and network changes invalidate older results. Balance data uses Decimal and exact issuer/pool identifiers. The branding upgrade in PR #5 adds the orbital market-signal logo, responsive account-scope cards, visible observation metadata, keyboard focus indicators, and an explicit read-only safety banner; changes remain separate until independently reviewed. Observations are not settlement or spendability evidence.
+- **Paper research:** `stellarbot research` loads explicit local JSON, validates completed contiguous candles, then runs the deterministic offline strategy and funded-only model in `stellarbot_app.research`. It returns JSON evidence, with no network dependency, signing capability, or provider order execution. See [RESEARCH.md](RESEARCH.md).
+
+The release package contains only the supported modules. Legacy `src/` remains for incremental remediation and does not constitute shipped functionality. The prior engine's unbounded loops, raw signing, plaintext credentials and unsafe pickle loading are not permitted in the candidate. No private keys are accepted by its public account UI. The credential rotation and incident checklist is in [SECURITY.md](../SECURITY.md).
+
+## Development workflow
+
+1. Work on a feature branch based on `dev`.
+2. Install a clean Python environment, upgrade pip and setuptools to a patched release (`python -m pip install --upgrade pip 'setuptools>=84.1,<90'`), then run `python -m pip install '.[test]'`. The Python 3.11 GitHub runners carry older setuptools with known vulnerabilities; isolated wheel builds do not upgrade that preinstalled package.
+3. Run `python -m pytest --cov=stellarbot_app --cov-report=term-missing --cov-fail-under=80`. Coverage is explicitly the supported package, not the archived legacy desktop.
+4. Run `python -m pip check`, `python -m pip_audit`, `python -m build`, `python -m twine check dist/*`, and `python test/check_wheel.py`. Last command installs the wheel outside the repository and verifies desktop startup. Set `QT_QPA_PLATFORM=offscreen` for headless smoke.
+5. Review CI Linux/Windows matrix and Docker smoke on the exact feature commit. Real device UI and real public network reads are separate evidence; fake fixtures are synthetic.
+6. Promote only reviewed, passing changes from dev into master with owner approval. The manual workflow stages downloadable artifacts; it never uploads to a package registry by itself.
+
+See [release readiness](RELEASE_READINESS.md) for the remaining trading gates.

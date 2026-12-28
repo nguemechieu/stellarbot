@@ -1,6 +1,6 @@
 # StellarBot
 
-StellarBot is a Python desktop project for Stellar account monitoring and trading research. This **1.1.0rc1 development candidate** is intentionally read-only while the old execution paths are audited. No live trading, payment, trustline change, paper fill, wallet generation, or automated signing is represented as available in the candidate.
+StellarBot is a Python desktop project for Stellar account monitoring and trading research. This **1.1.0rc1 development candidate** is intentionally read-only while the old execution paths are audited. No live trading, payment, trustline change, wallet generation or automated signing is available. Offline paper research produces clearly labeled hypothetical fills only.
 
 ## Run the reviewed account monitor
 
@@ -10,6 +10,7 @@ Use Python 3.11–3.13 (CI validates the listed matrix; see Actions for actual r
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # macOS / Linux: source .venv/bin/activate
+python -m pip install --upgrade pip "setuptools>=84.1,<90"
 python -m pip install .
 stellarbot
 ```
@@ -25,6 +26,10 @@ python -m build
 ```
 
 The smoke test opens and closes the GUI without internet or financial operations. Linux requires the Qt system libraries; CI uses an offscreen backend. The previous `src/` modules remain in the repository for incremental remediation, but are not shipped as supported entrypoints or advertised features. Legacy signing, plaintext export and untrusted pickle loading paths are disabled. Do not run an old executable, import a bundled database, or reuse exposed secrets. See [SECURITY.md](SECURITY.md).
+
+## Offline paper research
+
+Run `stellarbot research --help` to evaluate a local issuer-qualified candle dataset with funded-only, next-candle-open simulated execution. The [research guide](docs/RESEARCH.md) describes the dataset schema, exact accounting and risk controls, and the [architecture guide](docs/ARCHITECTURE.md) documents the supported entrypoints and validation pipeline.
 
 ## Release gate
 
