@@ -7,6 +7,7 @@ from time import time
 import hashlib
 
 from stellarbot_app.dex_orders import _pair
+from stellarbot_app.research import StrategySpec, ResearchError
 from stellarbot_app.dex_conversion import prepare_atomic_conversion, verify_atomic_conversion
 from stellarbot_app.market_watchlist import scan_watchlist, pair_text
 from stellarbot_app.wallet_operations import (
@@ -35,11 +36,19 @@ class BotMandate:
     slippage_bps: int
     max_orders: int
     expires: int
+    strategy: StrategySpec | None = None
 
     def validate(self, now=None):
         now=int(time()) if now is None else now
         if not network_allowed(self.network):
             raise WalletOperationError("Network automatic execution is disabled.")
+        if self.strategy is not None:
+            try:
+                if not isinstance(self.strategy, StrategySpec):
+                    raise ResearchError("Invalid assigned strategy.")
+                self.strategy.validate()
+            except ResearchError as exc:
+                raise WalletOperationError(str(exc)) from None
         pair=_pair(self.account,self.base,self.quote)
         if (type(self.slippage_bps) is not int or not 1<=self.slippage_bps<=100
                 or type(self.max_orders) is not int or not 1<=self.max_orders<=5

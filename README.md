@@ -213,3 +213,13 @@ upload, invoke or sign transactions. Development and any separate future
 deployment should start on Testnet. Cargo and native tooling execute with your
 OS permissions; only select trusted tools and source. A successful local
 command is not evidence of security review or on-chain deployment.
+
+
+### SmartBot Strategy Studio
+
+In **Strategies → Create / backtest / assign strategy**, build a named
+MACD/RSI or SMA crossover revision, backtest exact issuer-qualified candles,
+save it and assign the validated hourly strategy to SmartBot. Then explicitly
+authorize the bot for the account, pair, time and risk limits you choose.
+Paper research and live execution remain separate; no backtest is an automatic
+order or a promise of a profitable result. See [bot execution](docs/BOT_EXECUTION.md).

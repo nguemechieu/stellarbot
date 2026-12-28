@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import requests
 from stellarbot_app.public_account import HORIZON, fetch_account
 from stellarbot_app.market_labels import pair_key, pair_labels
+from stellarbot_app.research import strategy_signal
 from src.modules.engine.workspace_records import WorkspaceRecords, embedded_records
 from ta.momentum import RSIIndicator
 from ta.trend import MACD
@@ -70,6 +71,7 @@ class SmartBot:
         self.running = False
         self.test_mode = True
         self.automation = None
+        self.research_assignment = None
         self.interval_seconds = 60
         self.resolution = 3600000  # 1h
 
@@ -231,15 +233,15 @@ class SmartBot:
     # ===============================================================
     # START/STOP
     # ===============================================================
-    def start(self):
-        self._start(None)
+    def start(self, assignment=None):
+        self._start(None, assignment)
 
     def start_automation(self, executor):
         # Entry point requires an explicitly scoped executor; never auto-upgrade
         # a research run into a live run.
         self._start(executor)
 
-    def _start(self, executor):
+    def _start(self, executor, assignment=None):
         with self._lock:
             if self._session_closed.is_set():
                 raise RuntimeError("Account session closed.")
@@ -251,6 +253,7 @@ class SmartBot:
             if executor is not None and not executor.active():
                 raise RuntimeError("No current automated trading authorization.")
             self.automation=executor
+            self.research_assignment=assignment
             self.test_mode=executor is None
             self.running = True
             self._status("RUNNING", "Research only — no orders will be placed" if executor is None else
@@ -274,6 +277,7 @@ class SmartBot:
     def _run_loop(self):
         """Run original MACD/RSI signals; only an explicit live mandate may execute."""
         executor=self.automation
+        assignment=self.research_assignment
         final_status, final_message="STOPPED","Research stopped; no orders submitted"
         if executor is not None:
             final_message="Automated bot stopped; inspect transaction history if any operation was submitted."
@@ -285,6 +289,9 @@ class SmartBot:
                         break
                     from stellarbot_app.wallet_operations import parse_asset
                     pairs=[(parse_asset(executor.mandate.base),parse_asset(executor.mandate.quote))]
+                elif assignment:
+                    from stellarbot_app.wallet_operations import parse_asset
+                    pairs=[tuple(parse_asset(token) for token in assignment["pair"])]
                 else:
                     pairs = self._create_trading_pairs()
                 labels = pair_labels(pairs)
@@ -301,10 +308,25 @@ class SmartBot:
                     from stellarbot_app.market_watchlist import pair_text
                     pair = "/".join(pair_text((base,quote)))
                     market_label = labels[pair_key((base, quote))]
-                    signal = self._generate_signal(df, pair)
+                    from stellarbot_app.research import validate_assignment
+                    spec = getattr(executor.mandate, "strategy", None) if executor else (
+                        validate_assignment(assignment) if assignment else None)
+                    if spec is None:
+                        signal = self._generate_signal(df, pair)
+                    else:
+                        # A mandate pins the immutable strategy, independent of later workspace edits.
+                        cutoff = int(time.time()) // 3600 * 3600
+                        recent = df.tail(48)
+                        stamps = recent["open_time"].tolist()
+                        if stamps != list(range(cutoff-48*3600, cutoff, 3600)):
+                            self._status("DEGRADED", "Assigned strategy needs 48 fresh completed hourly candles")
+                            continue
+                        closes = recent["close_exact"] if "close_exact" in recent else recent["close"]
+                        side = strategy_signal(spec, closes.tolist())
+                        signal = {"pair": pair, "side": side, "price": closes.iloc[-1]} if side else None
                     if not self._stop_event.is_set():
                         with self._lock:
-                            self.latest_signals[pair] = {"market": pair, "market_label": market_label, "price": str(df.iloc[-1]["close"]), "rsi": str(df.iloc[-1]["RSI"]), "macd": str(df.iloc[-1]["MACD"]), "signal": signal["side"] if signal else "HOLD", "observed_at": datetime.now().astimezone().isoformat()}
+                            self.latest_signals[pair] = {"market": pair, "market_label": market_label, "price": str(df.iloc[-1]["close"]), "rsi": str(df.iloc[-1]["RSI"]), "macd": str(df.iloc[-1]["MACD"]), "signal": signal["side"] if signal else "HOLD", "strategy": spec.name if spec else "Legacy MACD/RSI", "observed_at": datetime.now().astimezone().isoformat()}
                             observations = list(self.latest_signals.values())
                         self.records.ready("analysis", observations)
                         self._status("RUNNING", f"{'Bot' if executor else 'Research'} signal: {signal['side'] if signal else 'HOLD'} · {market_label}")
@@ -333,6 +355,7 @@ class SmartBot:
         finally:
             self.running = False
             self.automation=None
+            self.research_assignment=None
             self.test_mode=True
             self._status(final_status, final_message)
 
@@ -368,6 +391,7 @@ class SmartBot:
             import json
             rows = json.loads(evidence.dataset)["candles"]
             df = pd.DataFrame(rows)
+            df["close_exact"] = df["close"]
             df["close"] = pd.to_numeric(df["close"])
             return df
         except Exception:

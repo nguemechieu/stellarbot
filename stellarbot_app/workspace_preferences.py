@@ -5,7 +5,7 @@ from PySide6.QtCore import QSettings
 
 from stellarbot_app.public_account import valid_account
 from stellarbot_app.market_watchlist import exact_pair, pair_text
-from stellarbot_app.research import ResearchConfig, ResearchError
+from stellarbot_app.research import ResearchConfig, ResearchError, StrategySpec, validate_assignment
 
 WORKSPACES=("Dashboard","Account Assets","Market Assets","OrderBook","DexCharting",
             "Risk Management","Offers","Effects","Transactions","History","Analysis",
@@ -77,6 +77,12 @@ def _config(v):
     except (ResearchError,TypeError,ValueError,ArithmeticError):
         return False
 
+def _strategies(value):
+    if not isinstance(value,list) or len(value)>12:
+        return False
+    specs=[StrategySpec.from_dict(item) for item in value]
+    return len({item.revision for item in specs})==len(specs)
+
 
 GLOBAL={
     "appearance":_enum(("dark","light")),
@@ -108,6 +114,8 @@ SCOPED={
     "orderbook_pair":_pair,
     "wallet_usdc":lambda v:isinstance(v,str) and v.startswith("USDC:") and _pair(["XLM",v]),
     "research_config":_config,
+    "strategy_library":_strategies,
+    "strategy_assignment":lambda value: value is None or bool(validate_assignment(value)),
 }
 
 
