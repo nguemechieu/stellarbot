@@ -13,6 +13,17 @@ class TradingAnalysis(RecordPanel):
             ])
         action = secondary("Open paper research", controller.open_research)
         self.layout_body.insertWidget(2, action)
+        self.intelligence_button = secondary("Technical analysis & recent trades…", self.open_intelligence)
+        self.layout_body.insertWidget(3, self.intelligence_button)
+
+    def open_intelligence(self):
+        if self.controller.bot is not self.bot:
+            return
+        from stellarbot_app.market_watchlist import terminal_pairs
+        from src.modules.frames.market_intelligence_dialog import MarketIntelligenceDialog
+        dialog = MarketIntelligenceDialog(self, self.controller, terminal_pairs(self.bot._create_trading_pairs()))
+        dialog.exec()
+        dialog.deleteLater()
 
     def load_analysis_data(self):
         self.populate_table()
