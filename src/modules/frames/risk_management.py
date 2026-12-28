@@ -43,10 +43,18 @@ class RiskManagement(QFrame):
         layout.addWidget(label("Most recent paper experiment", "sectionTitle"))
         self.metrics = label("No validated experiment yet. Run paper research to calculate drawdown and costs.")
         layout.addWidget(self.metrics)
+        self.portfolio_button = secondary("Portfolio exposure and risk…", self.open_portfolio_exposure)
+        layout.addWidget(self.portfolio_button)
         layout.addStretch()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_metrics)
         self.timer.start(1500)
+
+    def open_portfolio_exposure(self):
+        from src.modules.frames.portfolio_exposure import PortfolioExposureDialog
+        dialog = PortfolioExposureDialog(self, self.controller)
+        dialog.exec()
+        dialog.deleteLater()
 
     def save_settings(self):
         config = ResearchConfig(**{key:entry.text().strip() for key,entry in self.fields.items()})
@@ -74,3 +82,4 @@ class RiskManagement(QFrame):
         self.metrics.setText("HYPOTHETICAL · Max drawdown: " + str(Decimal(report["max_drawdown_fraction"])*100) +
                              "% · Fees: " + report["transaction_cost_quote"] +
                              " quote units · " + str(report["simulated_fill_count"]) + " simulated fills")
+
