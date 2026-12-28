@@ -54,3 +54,23 @@ def test_shell_observation_navigation_and_stop(workspace,monkeypatch):
     home._update_observation()
     assert "unavailable" in home.portfolio_state.text()
     assert window.signing_session is None
+
+
+def test_terminal_sidebar_can_be_hidden_and_restored(workspace):
+    app,window=workspace
+    window.open_account(snapshot())
+    home=window.current_frame
+    assert not home.nav_frame.isHidden() and home.nav_toggle.isHidden()
+    home._open_page("DexCharting")
+    assert not home.nav_toggle.isHidden()
+    home.nav_toggle.click()
+    assert home.nav_frame.isHidden()
+    assert home.nav_toggle.text()=="Show navigation"
+    assert WorkspacePreferences.from_controller(window).get("terminal_nav_collapsed")
+    home._open_page("Dashboard")
+    assert not home.nav_frame.isHidden() and home.nav_toggle.isHidden()
+    home._open_page("DexCharting")
+    assert home.nav_frame.isHidden()
+    home._focus_navigation()
+    assert not home.nav_frame.isHidden()
+    assert not WorkspacePreferences.from_controller(window).get("terminal_nav_collapsed")

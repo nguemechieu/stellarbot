@@ -27,8 +27,8 @@ from src.modules.frames.workspace_ui import (
 def panel(widget, title):
     widget.setObjectName("dexPanel")
     layout = QVBoxLayout(widget)
-    layout.setContentsMargins(10, 9, 10, 9)
-    layout.setSpacing(6)
+    layout.setContentsMargins(6, 5, 6, 5)
+    layout.setSpacing(4)
     layout.addWidget(label(title.upper(), "dexPanelTitle"))
     return layout
 
@@ -173,8 +173,9 @@ class WalletBalanceStrip(QFrame):
         row.addWidget(self.usdc, 1)
         self.status = label("Waiting for balance")
         row.addWidget(self.status, 1)
-        row.addWidget(secondary("All wallet assets", show_assets))
-        self.refresh_button = secondary("Refresh balances", self.request_refresh)
+        row.addWidget(secondary("Assets", show_assets))
+        self.refresh_button = secondary("Refresh", self.request_refresh)
+        self.refresh_button.setAccessibleName("Refresh wallet balances")
         row.addWidget(self.refresh_button)
         self.refresh()
         self.timer = QTimer(self)
@@ -224,7 +225,10 @@ ORDER_TICKET_STYLE = """
 QFrame#dexPanel { background:#111820; border:1px solid #35414F; border-radius:8px; }
 QLabel#dexPanelTitle { color:#FFB44B; font-size:12px; font-weight:700; }
 QLabel#workspaceSubtitle { color:#B7C8DA; }
-QLabel#workspaceChip { padding:7px 9px; border-radius:5px; }
+QLabel#workspaceChip { padding:3px 5px; border-radius:5px; }
+QPushButton { padding:4px 7px; min-height:18px; }
+QLineEdit, QComboBox { padding:3px 5px; min-height:18px; }
+QLabel#workspaceStatus { padding:4px 6px; }
 QPushButton#dexBuySide { background:#173C38; color:#C9F8E7; border:1px solid #377E70; }
 QPushButton#dexBuySide:checked { background:#147961; color:#FFFFFF; border:2px solid #80EBD8; }
 QPushButton#dexSellSide { background:#472D3A; color:#FBE0E4; border:1px solid #956171; }
@@ -348,7 +352,7 @@ class OrderTicket(QFrame):
         """Never let platform style or font metrics shrink a financial control."""
         for widget in (self.buy, self.sell, self.order_type,self.quantity, self.price,self.current_price,self.slippage,self.review):
             widget.ensurePolished()
-            height = max(38, widget.minimumSizeHint().height())
+            height = max(32 if widget is self.review else 28, widget.minimumSizeHint().height())
             if widget.minimumHeight() != height:
                 widget.setMinimumHeight(height)
             policy=widget.sizePolicy()

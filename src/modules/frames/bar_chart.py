@@ -1,10 +1,10 @@
 import pandas as pd
 from pandas import DataFrame
 from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QPushButton, QFileDialog,
-    QMessageBox, QFrame
+    QVBoxLayout, QHBoxLayout, QFrame
 )
 from src.modules.frames.chart_canvas import MarketCanvas
+from src.modules.frames.workspace_ui import secondary
 
 
 class BarChart(QFrame):
@@ -45,17 +45,21 @@ class BarChart(QFrame):
     def _init_ui(self):
         """Setup toolbar and chart area."""
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(3,3,3,3)
+        layout.setSpacing(3)
         toolbar = QHBoxLayout()
 
         # Buttons
         for text, slot in [
-            ("Refresh data", self.refresh_chart),
-            ("Save chart", self.save_chart),
+            ("Redraw", self.refresh_chart),
+            ("Save", self.save_chart),
         ]:
-            btn = QPushButton(text)
+            btn = secondary(text)
+            btn.setAccessibleName("Save chart image" if text=="Save" else "Redraw chart")
             btn.clicked.connect(slot)
             toolbar.addWidget(btn)
 
+        toolbar.addStretch()
         layout.addLayout(toolbar)
 
         # Initialize chart

@@ -63,10 +63,15 @@ the Order book and Activity presets remain reachable outside the desk scroll.
 
 ## Comfortable desk controls
 
-Use the always-accessible **Panels** menu to hide/reopen the watchlist,
+Use **Hide navigation** in the terminal header to reclaim the sidebar width;
+**Show navigation** or Ctrl+L restores it. Other workspaces keep their normal
+navigation. Use the always-accessible **Panels** menu to hide/reopen charts, the watchlist,
 market flow, ticket or account activity; **Reset panel layout** restores the
 full desk. Drag the horizontal and vertical splitter handles to resize.
-Exact account/network preferences preserve panel visibility, sizes and the
+Use **Move docked panels** to reorder the four horizontal panels; drag chart tabs
+to reorder them. The condensed controls and chart Tools menu maximize working
+space without hiding order readiness or price/balance information.
+Exact account/network preferences preserve panel visibility, order, sizes and the
 selected market-flow tab without persisting order amounts/prices.
 Alt+1–4 activate the four layout presets, Ctrl+F opens market search, Alt+B
 opens the book, and Alt+T opens recent trades. These shortcuts only navigate;
@@ -75,12 +80,21 @@ changing exact values. Bot activity surfaces the current scoped status and
 the existing Stop bot and execution monitor workflows; it does not infer
 fills or settled orders from bot signals.
 
-**Float Watchlist** and **Float Market flow** in the Panels menu move the
-existing view into its own desktop window; they can be moved to another
-monitor and resized independently. Close the window or choose **Dock panel**
-to return it to the original splitter. The position/size is remembered for
-that account and network and clamped to a connected monitor on the next
-detach. Switching workspace/logout or selecting a layout preset redocks and
-closes floating windows. The order ticket stays in the main desk; no duplicate
-ticket, signer or data feed is created. Floating windows reopen only on
-explicit request, so a new login never unexpectedly opens a detached pane.
+Choose **Float Charts**, **Float Watchlist**, **Float Market flow**, **Float
+Order ticket**, or **Float Account activity** in Panels to move the existing
+panel into a native, independently resizable desktop window. For individual
+charts, right-click a chart tab and select **Float chart**, or choose **Float /
+dock active chart** in Tools or Panels. Multiple charts can be open side by
+side; the original chart tab remains a placeholder while its chart is detached.
+The chart's **Use market in order ticket** action explicitly selects its market;
+merely opening a chart window never changes a prepared order.
+
+Close a floating window or choose **Dock panel** / **Dock chart** to restore
+the same widget. Floating windows are scrollable when needed, particularly the
+order ticket at smaller screen sizes. Positions and sizes are account/network
+scoped and clamped to a connected monitor on the next detach. Switching
+workspaces, logging out, or selecting a layout preset returns every floating
+panel and chart to the desk. No duplicate ticket, signer, bot or data feed is
+created. Floating windows reopen only on explicit request. Docked order and
+visibility are remembered, but order quantities/prices and authorizations are
+not. Display layout never changes the existing signing, order or risk controls.

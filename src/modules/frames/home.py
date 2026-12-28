@@ -71,12 +71,16 @@ class Home(QFrame):
     def _init_header(self, layout):
         bar=QFrame(objectName="workspaceHeader")
         rows=QVBoxLayout(bar)
-        rows.setContentsMargins(12,6,12,6)
-        rows.setSpacing(4)
+        rows.setContentsMargins(8,4,8,4)
+        rows.setSpacing(3)
+        bar.setStyleSheet("""
+            QPushButton { padding:4px 8px; min-height:19px; }
+            QLabel#workspaceChip { padding:3px 6px; }
+        """)
         row=QHBoxLayout()
         rows.addLayout(row)
         logo=QLabel()
-        logo.setPixmap(brand_icon().pixmap(38,38))
+        logo.setPixmap(brand_icon().pixmap(28,28))
         row.addWidget(logo)
         identity=QVBoxLayout()
         identity.setSpacing(1)
@@ -90,6 +94,11 @@ class Home(QFrame):
         row.addWidget(account_label)
         self.signing_state=label(f"{(self.controller.network or 'disconnected').upper()} · PUBLIC SESSION", "workspaceChip")
         row.addWidget(self.signing_state)
+        self.nav_toggle=secondary("Hide navigation",self._toggle_terminal_navigation)
+        self.nav_toggle.setAccessibleName("Toggle terminal navigation")
+        self.nav_toggle.setToolTip("Hide or restore the sidebar to maximize chart space")
+        self.nav_toggle.hide()
+        row.addWidget(self.nav_toggle)
         row.addWidget(secondary("Refresh", self._refresh_activity))
         row.addWidget(secondary("Log out", self.controller.logout))
         controls=QHBoxLayout()
@@ -184,7 +193,7 @@ class Home(QFrame):
             self._add_action(tools, "Soroban Studio", self._open_soroban_studio).setShortcut(QKeySequence("Ctrl+5"))
             view = self.menu_bar.addMenu("&View")
             self._add_action(view, "Refresh public records", self._refresh_activity).setShortcut(QKeySequence("Ctrl+R"))
-            self._add_action(view, "Focus navigation", lambda: self.navigation.setFocus()).setShortcut(QKeySequence("Ctrl+L"))
+            self._add_action(view, "Focus navigation", self._focus_navigation).setShortcut(QKeySequence("Ctrl+L"))
             self._add_action(view, "Trading terminal", lambda: self._open_page("DexCharting")).setShortcut(QKeySequence("Ctrl+1"))
             self._add_action(view, "Portfolio", lambda: self._open_page("Account Assets")).setShortcut(QKeySequence("Ctrl+2"))
             self._add_action(view, "Automation", lambda: self._open_page("Dashboard")).setShortcut(QKeySequence("Ctrl+3"))
@@ -236,6 +245,8 @@ class Home(QFrame):
             body.setContentsMargins(10,10,10,4)
             body.setSpacing(12)
             nav_frame=QFrame(objectName="workspaceNav")
+            self.nav_frame=nav_frame
+            nav_frame.setStyleSheet("QPushButton { padding:4px 8px; min-height:19px; }")
             nav_layout=QVBoxLayout(nav_frame)
             nav_layout.setContentsMargins(5,6,5,6)
             nav_layout.addWidget(label("WORKSPACE", "workspaceGroup"))
@@ -284,6 +295,26 @@ class Home(QFrame):
         except Exception as e:
             self._log_error("Error initializing tabs", e)
 
+    def _apply_terminal_navigation(self):
+        terminal=self.tab_widget.tabText(self.tab_widget.currentIndex())=="DexCharting"
+        collapsed=terminal and self.preferences.get("terminal_nav_collapsed",False)
+        self.nav_frame.setVisible(not collapsed)
+        self.nav_toggle.setVisible(terminal)
+        self.nav_toggle.setText("Show navigation" if collapsed else "Hide navigation")
+
+    def _toggle_terminal_navigation(self):
+        if (self.tab_widget.tabText(self.tab_widget.currentIndex())!="DexCharting"
+                or self.controller.bot is not self.bot
+                or (self.controller.network,self.controller.account_id)!=self.scope):
+            return
+        self.preferences.set("terminal_nav_collapsed",not self.nav_frame.isHidden())
+        self._apply_terminal_navigation()
+
+    def _focus_navigation(self):
+        if self.nav_frame.isHidden():
+            self._toggle_terminal_navigation()
+        self.navigation.setFocus()
+
     def _open_page(self,name):
         if name in self.tab_frames:
             self.tab_widget.setCurrentIndex(list(self.tab_frames).index(name))
@@ -306,6 +337,7 @@ class Home(QFrame):
                 self.navigation.blockSignals(False)
             widget = self.tab_widget.widget(index)
             tab_name = self.tab_widget.tabText(index)
+            self._apply_terminal_navigation()
             if self.controller.bot is self.bot and (self.controller.network,self.controller.account_id)==self.scope:
                 self.preferences.set("workspace",tab_name)
 
