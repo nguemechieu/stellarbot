@@ -4,6 +4,7 @@ import os
 from tempfile import NamedTemporaryFile
 from datetime import datetime, timezone
 from decimal import Decimal
+from dataclasses import asdict
 from pathlib import Path
 from threading import Event
 
@@ -13,14 +14,14 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QDateTimeEdit, QFileDialog, QFormLayout, QFrame, QGridLayout, QHeaderView,
+    QComboBox, QSpinBox, QDateTimeEdit, QFileDialog, QFormLayout, QFrame, QGridLayout, QHeaderView,
     QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy,
     QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from stellarbot_app.brand import DESKTOP_STYLE, brand_icon
 from stellarbot_app.research import (
-    ResearchConfig, ResearchError, read_dataset, run_research,
+    ResearchConfig, ResearchError, StrategySpec, assignment_from_report, read_dataset, run_research,
 )
 
 DISPLAY_FILLS = 500
@@ -124,16 +125,20 @@ class _ResearchResult(QObject):
 
 
 class _ResearchJob(QRunnable):
-    def __init__(self, generation, path, cutoff, config, cancelled, evaluator):
+    def __init__(self, generation, path, cutoff, config, cancelled, evaluator, strategy=None):
         super().__init__()
         self.generation, self.path, self.cutoff, self.config = generation, path, cutoff, config
         self.cancelled, self.evaluator = cancelled, evaluator
         self.result = _ResearchResult()
+        self.strategy = strategy
 
     def run(self):
         try:
             data = read_dataset(self.path, cancelled=self.cancelled.is_set)
-            report = self.evaluator(data, self.cutoff, self.config, cancelled=self.cancelled.is_set)
+            kwargs = {"cancelled": self.cancelled.is_set}
+            if self.strategy is not None:
+                kwargs["strategy"] = self.strategy
+            report = self.evaluator(data, self.cutoff, self.config, **kwargs)
             self.result.ready.emit(self.generation, report, "")
         except ResearchError as exc:
             self.result.ready.emit(self.generation, None, str(exc))
@@ -157,6 +162,7 @@ class ResearchWorkspace(QMainWindow):
         self._cancelled = None
         self._busy = False
         self.report = None
+        self._scope = (getattr(parent,"network",None),getattr(parent,"account_id",None))
 
         scroll = QScrollArea()
         self._scroll = scroll
@@ -204,14 +210,50 @@ class ResearchWorkspace(QMainWindow):
             label = QLabel(labels[key])
             label.setBuddy(field)
             form.addRow(label, field)
+        self.strategy_kind = QComboBox()
+        self.strategy_kind.addItem("Original MACD/RSI · research only", None)
+        self.strategy_kind.addItem("Custom MACD/RSI · 48-hour signal window", "macd_rsi")
+        self.strategy_kind.addItem("SMA crossover · 48-hour signal window", "sma_cross")
+        self.strategy_name = QLineEdit("My strategy")
+        self.strategy_name.setMaxLength(64)
+        self.strategy_name.setAccessibleName("Strategy name")
+        self.rule_fields = {}
+        for key, initial, minimum, maximum in (
+            ("entry_rsi", 30, 1, 99), ("exit_rsi", 70, 1, 99),
+            ("fast", 9, 2, 46), ("slow", 24, 3, 47),
+        ):
+            field = QSpinBox()
+            field.setRange(minimum, maximum)
+            field.setValue(initial)
+            self.rule_fields[key] = field
+        form.addRow("Strategy type", self.strategy_kind)
+        form.addRow("Strategy name", self.strategy_name)
+        for key, text in (("entry_rsi","RSI buy below"),("exit_rsi","RSI sell above"),
+                          ("fast","Fast SMA candles"),("slow","Slow SMA candles")):
+            self.rule_fields[key].setAccessibleName(text)
+            form.addRow(text,self.rule_fields[key])
+        self.saved_strategies = QComboBox()
+        self.saved_strategies.setAccessibleName("Saved strategy revisions")
+        self.save_strategy_button = QPushButton("Save strategy revision")
+        self.load_strategy_button = QPushButton("Load saved")
+        saved = QHBoxLayout()
+        saved.addWidget(self.saved_strategies,1)
+        saved.addWidget(self.load_strategy_button)
+        saved.addWidget(self.save_strategy_button)
+        form.addRow("Strategy library",saved)
         form_layout.addLayout(form)
+        self.strategy_note = QLabel("Custom strategies use the same 48 completed closes for paper signals and assigned live signals. Paper fills, sizing and costs are estimates; live limits are authorized separately.")
+        self.strategy_note.setWordWrap(True)
+        form_layout.addWidget(self.strategy_note)
         actions = QHBoxLayout()
         self.run_button = QPushButton("Run paper research")
         self.cancel_button = QPushButton("Cancel")
         self.export_button = QPushButton("Export JSON report")
+        self.assign_button = QPushButton("Assign tested strategy to SmartBot")
+        self.assign_button.setEnabled(False)
         self.cancel_button.setEnabled(False)
         self.export_button.setEnabled(False)
-        for button in (self.run_button, self.cancel_button, self.export_button):
+        for button in (self.run_button, self.cancel_button, self.export_button, self.assign_button):
             actions.addWidget(button)
         form_layout.addLayout(actions)
         self.progress = QProgressBar()
@@ -281,7 +323,94 @@ class ResearchWorkspace(QMainWindow):
         self.cutoff.dateTimeChanged.connect(self._invalidate)
         for field in self.fields.values():
             field.textChanged.connect(self._invalidate)
-        self._controls = [self.dataset_path, self.browse, self.download_dataset, self.cutoff, *self.fields.values()]
+        self.strategy_kind.currentIndexChanged.connect(self._strategy_changed)
+        self.strategy_name.textChanged.connect(self._invalidate)
+        for field in self.rule_fields.values():
+            field.valueChanged.connect(self._invalidate)
+        self.save_strategy_button.clicked.connect(self._save_strategy)
+        self.load_strategy_button.clicked.connect(self._load_strategy)
+        self.assign_button.clicked.connect(self._assign_strategy)
+        self._controls = [self.dataset_path, self.browse, self.download_dataset, self.cutoff,
+                          *self.fields.values(), self.strategy_kind,self.strategy_name,
+                          *self.rule_fields.values(),self.saved_strategies,
+                          self.save_strategy_button,self.load_strategy_button]
+        self._refresh_library()
+        self._strategy_changed()
+
+    def _preferences(self):
+        parent = self.parent()
+        if (not parent or (getattr(parent,"network",None),getattr(parent,"account_id",None)) != self._scope):
+            return None
+        from stellarbot_app.workspace_preferences import WorkspacePreferences
+        preferences = WorkspacePreferences(*self._scope)
+        return preferences if preferences.scope else None
+
+    def _spec(self):
+        family = self.strategy_kind.currentData()
+        if family is None:
+            return None
+        return StrategySpec(self.strategy_name.text().strip(), family,
+                            **{key: field.value() for key,field in self.rule_fields.items()}).validate()
+
+    def _strategy_changed(self,*_):
+        family=self.strategy_kind.currentData()
+        self.strategy_name.setEnabled(family is not None)
+        for key,field in self.rule_fields.items():
+            field.setEnabled((family=="macd_rsi" and key in ("entry_rsi","exit_rsi"))
+                             or (family=="sma_cross" and key in ("fast","slow")))
+        self.save_strategy_button.setEnabled(family is not None and self._preferences() is not None)
+        self._invalidate()
+
+    def _refresh_library(self):
+        prefs=self._preferences()
+        revisions=prefs.get("strategy_library",[]) if prefs else []
+        self.saved_strategies.clear()
+        for value in revisions:
+            spec=StrategySpec.from_dict(value)
+            self.saved_strategies.addItem(f"{spec.name} · {spec.revision[:8]}",value)
+        self.load_strategy_button.setEnabled(bool(revisions))
+
+    def _save_strategy(self):
+        try:
+            prefs,spec=self._preferences(),self._spec()
+            if not prefs or spec is None:
+                raise ResearchError("Sign in and select a custom strategy.")
+            saved=prefs.get("strategy_library",[])
+            if not any(StrategySpec.from_dict(v).revision==spec.revision for v in saved):
+                if len(saved)>=12:
+                    raise ResearchError("Strategy library is full (12 revisions).")
+                saved.append(asdict(spec))
+            if not prefs.set("strategy_library",saved):
+                raise ResearchError("Could not save strategy revision.")
+            self._refresh_library()
+            self._message(f"Saved {spec.name} · {spec.revision[:12]}.")
+        except ResearchError as exc:
+            self._message(str(exc),True)
+
+    def _load_strategy(self):
+        value=self.saved_strategies.currentData()
+        if value is None:
+            return
+        spec=StrategySpec.from_dict(value)
+        self.strategy_kind.setCurrentIndex(self.strategy_kind.findData(spec.family))
+        self.strategy_name.setText(spec.name)
+        for key,field in self.rule_fields.items():
+            field.setValue(getattr(spec,key))
+
+    def _assign_strategy(self):
+        parent=self.parent()
+        try:
+            prefs=self._preferences()
+            if (not prefs or getattr(parent,"research_window",None) is not self
+                    or not getattr(parent,"bot",None) or parent.bot.running
+                    or self._busy or self.report is None):
+                raise ResearchError("Stop the bot and open research from the current account.")
+            assignment=assignment_from_report(self.report,self._scope[0])
+            if not prefs.set("strategy_assignment",assignment):
+                raise ResearchError("Could not save strategy assignment.")
+            self._message("Assigned tested rule revision. Start and authorize SmartBot separately.")
+        except (ResearchError,ValueError,TypeError,KeyError) as exc:
+            self._message(str(exc),True)
 
     def _message(self, message, error=False):
         self.status.setProperty("state", "error" if error else "normal")
@@ -292,6 +421,7 @@ class ResearchWorkspace(QMainWindow):
     def _clear_report(self):
         self.report = None
         self.export_button.setEnabled(False)
+        self.assign_button.setEnabled(False)
         for metric in self.metrics.values():
             metric.setText("—")
         self.result_banner.setText("No result")
@@ -323,6 +453,15 @@ class ResearchWorkspace(QMainWindow):
         self._busy = busy
         for control in self._controls:
             control.setEnabled(not busy)
+        if not busy:
+            # Restore selection-dependent control state without invalidating evidence.
+            family=self.strategy_kind.currentData()
+            self.strategy_name.setEnabled(family is not None)
+            for key,field in self.rule_fields.items():
+                field.setEnabled((family=="macd_rsi" and key in ("entry_rsi","exit_rsi"))
+                                 or (family=="sma_cross" and key in ("fast","slow")))
+            self.save_strategy_button.setEnabled(family is not None and self._preferences() is not None)
+            self.load_strategy_button.setEnabled(self.saved_strategies.count()>0)
         self.run_button.setEnabled(not busy)
         self.cancel_button.setEnabled(busy)
         self.progress.setVisible(busy)
@@ -339,6 +478,7 @@ class ResearchWorkspace(QMainWindow):
         config = ResearchConfig(**{key: field.text().strip() for key, field in self.fields.items()})
         try:
             config.values()
+            strategy=self._spec()
         except ResearchError as exc:
             self._message(str(exc), True)
             return
@@ -350,7 +490,7 @@ class ResearchWorkspace(QMainWindow):
         self._set_busy(True)
         self._message("Reading and evaluating completed candles…")
         job = _ResearchJob(self._generation, path, self.cutoff.dateTime().toSecsSinceEpoch(),
-                           config, self._cancelled, self._evaluator)
+                           config, self._cancelled, self._evaluator, strategy)
         job.result.ready.connect(self._completed, Qt.ConnectionType.QueuedConnection)
         self._pool.start(job)
 
@@ -389,6 +529,12 @@ class ResearchWorkspace(QMainWindow):
             return
         self.report = report
         self.export_button.setEnabled(True)
+        try:
+            if self._preferences() is not None:
+                assignment_from_report(report,self._scope[0])
+                self.assign_button.setEnabled(True)
+        except (ResearchError,ValueError,TypeError,KeyError):
+            self.assign_button.setEnabled(False)
         QTimer.singleShot(0, self._show_results)
 
     def _show_results(self):
@@ -416,7 +562,7 @@ class ResearchWorkspace(QMainWindow):
             for side, key in (("Base", "base"), ("Quote", "quote"))
         ))
         self.evidence.setPlainText(
-            f"Strategy: {report['strategy']} · {report['network']} · {report['interval_seconds']}s\n"
+            f"Strategy: {report.get('strategy_spec',{}).get('name',report['strategy'])} · {report['network']} · {report['interval_seconds']}s\n"
             f"Market: {_asset_text(report['base'])}/{_asset_text(report['quote'])}\n"
             f"Source: {report['source']} (user-supplied, unverified)\n"
             f"{report['candle_count']} completed candles · {_utc(report['first_open_time'])} → "

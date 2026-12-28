@@ -59,3 +59,35 @@ restart recovery are required before recommending Mainnet execution.
 
 Official Stellar reference:
 https://developers.stellar.org/docs/build/guides/transactions/path-payments
+
+
+## Assigned SmartBot strategy revisions
+
+From **Strategies → Create / backtest / assign strategy**, select a custom
+MACD/RSI threshold strategy or a simple moving-average crossover. Define a
+name and rule parameters, save immutable local revisions, and load them from
+the account/network-scoped library (up to twelve). The original legacy
+research mode remains available for compatibility.
+
+Run a paper backtest on an issuer-qualified dataset with at least 48 contiguous
+**completed hourly candles** for the active network. The custom strategies
+evaluate the same rolling 48 completed closes in backtesting, research signal
+mode, and live automation: no future candle can enter the signal. A simulated
+fill is not a live order, and backtest sizing/costs/drawdown rules are estimates,
+not a grant of wallet authority. A no-trade report is not evidence of returns.
+Assign the tested definition to SmartBot; its exact market, rule revision and
+dataset/configuration hashes persist locally without secrets, orders or grants.
+
+Open **Authorize trading bot** separately to review the exact assigned market,
+rule name/revision, base quantity, quote cap, slippage, maximum attempted
+conversions and authorization expiry. The unchanged time-limited local signer,
+funded balance/trustline/reserve preflight, direct price-bounded conversion,
+one-per-market-candle journal, explicit Mainnet opt-ins and stop/reconciliation
+policy remain in force. Editing or clearing workspace selections does not
+modify an already-authorized immutable runtime mandate. No strategy becomes
+live due to a successful backtest or app restart. User initiates and controls
+every authorization; uncertain submissions block further execution.
+
+The synthetic desktop regression covers creation, local save, hourly backtest,
+assignment isolation, mismatch rejection and one confirmed mocked submission.
+It is not proof of actual Mainnet/Testnet settlement or strategy profitability.
