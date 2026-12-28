@@ -177,9 +177,12 @@ class ResearchWorkspace(QMainWindow):
         self.dataset_path.setPlaceholderText("Select candle dataset (.json)")
         self.dataset_path.setAccessibleName("Local candle dataset path")
         self.browse = QPushButton("Browse")
+        self.download_dataset = QPushButton("Download dataset")
+        self.download_dataset.clicked.connect(self._download_dataset)
         pick = QHBoxLayout()
         pick.addWidget(self.dataset_path, 1)
         pick.addWidget(self.browse)
+        pick.addWidget(self.download_dataset)
         form.addRow("Dataset", pick)
         self.cutoff = QDateTimeEdit(QDateTime.currentDateTimeUtc())
         self.cutoff.setTimeZone(QTimeZone.utc())
@@ -278,7 +281,7 @@ class ResearchWorkspace(QMainWindow):
         self.cutoff.dateTimeChanged.connect(self._invalidate)
         for field in self.fields.values():
             field.textChanged.connect(self._invalidate)
-        self._controls = [self.dataset_path, self.browse, self.cutoff, *self.fields.values()]
+        self._controls = [self.dataset_path, self.browse, self.download_dataset, self.cutoff, *self.fields.values()]
 
     def _message(self, message, error=False):
         self.status.setProperty("state", "error" if error else "normal")
@@ -302,6 +305,14 @@ class ResearchWorkspace(QMainWindow):
         self._clear_report()
         if not self._busy:
             self._message("Inputs changed. Run a new experiment.")
+
+    def _download_dataset(self):
+        from stellarbot_app.dataset_manager import DatasetManager
+        dialog = DatasetManager(self)
+        if dialog.exec() and dialog.saved_path:
+            self.dataset_path.setText(dialog.saved_path)
+            self.cutoff.setDateTime(QDateTime.fromSecsSinceEpoch(dialog.saved_end, QTimeZone.utc()))
+        dialog.deleteLater()
 
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(self, "Select candle dataset", "", "JSON files (*.json)")

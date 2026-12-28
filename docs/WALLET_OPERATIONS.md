@@ -1,0 +1,67 @@
+# Wallet-authorized trustlines and Stellar Classic liquidity pools
+
+The Account Assets and Market Assets frames now open an Add trustline dialog.
+The Liquidity Pool frame opens Create / add liquidity. These are separate from
+SmartBot's research-only order execution. Public login grants no signing authority.
+
+1. Select a network and public account. Enter exact credit asset code and issuer,
+   or native XLM for a pool reserve. For trustlines choose a positive limit.
+2. For a pool, ensure both issued assets have authorized trustlines and sufficient
+   balances. Enter both maximum deposit amounts and the minimum/maximum price
+   ratio in the order shown. StellarBot canonicalizes asset order and price bounds.
+3. Prepare unsigned transaction. Current Horizon account sequence, liabilities,
+   ledger base reserve and fee are checked. A new credit trustline adds one base
+   reserve; a new pool-share trustline adds two. Creating/joining a pool uses
+   the canonical constant-product pool (30 basis points pool trading fee), not a
+   new smart contract. A new pool-share trustline and deposit are atomic.
+4. Review exact assets, amounts, fees, reserves, network, hash and 10-minute expiry.
+   Copy unsigned XDR and sign it with a trusted external wallet supporting XDR.
+   Never paste a seed into StellarBot, chat or GitHub.
+5. Submit through the wallet or paste its signed XDR into StellarBot. The signed
+   transaction must match the prepared hash exactly and contain a signature.
+   Horizon verifies authorization, current sequence, balances and issuer controls.
+   App submission requires a separate affirmative confirmation. No automatic retry.
+6. Check ledger confirmation by hash. A submitted HTTP response is not proof of
+   settlement. Unconfirmed hashes block another operation for that local account
+   until reconciled as confirmed, failed on ledger, or expired and not found
+   within Horizon's observed ledger coverage. Save the hash independently;
+   the local pending-operation journal persists only the public account/network, hash and expiry across desktop restarts. Use a single application instance per account.
+
+Testnet is available for controlled validation. Mainnet unsigned XDR can be prepared
+and submitted externally by the user. App-side mainnet submission requires an
+explicit operator setting before starting the desktop:
+
+`$env:STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS = "1"`
+
+Do not enable mainnet app submission until the installed build, wallet flow,
+network connectivity and controlled Testnet lifecycle are verified. No live funds
+were used in automated tests. A pool deposit has price divergence, issuer and
+liquidity risks; this feature is not automated trading or a profit guarantee.
+
+Official Stellar references:
+- https://developers.stellar.org/docs/learn/fundamentals/liquidity-on-stellar-sdex-liquidity-pools
+- https://developers.stellar.org/docs/learn/fundamentals/lumens
+
+## Pool discovery, withdrawal and cleanup
+
+- **Liquidity Pool → Discover pools** opens a bounded public catalog (up to 50
+  entries) with optional exact reserve-asset filters. Select a row to prefill
+  the deposit dialog. The market labels omit issuer addresses, while full
+  exact identities and the canonical pool ID remain in tooltips.
+- **Withdraw selected** prepares a Classic withdrawal for explicitly selected
+  pool shares. Enter positive minimum received amounts for canonical reserve A
+  and B. The app checks observed shares, proportional reserves, trustline
+  authorization, receiving capacity and the network fee. Estimates are not
+  guarantees; only the signed transaction's minimum amounts constrain settlement.
+- **Remove empty trustline** removes the selected pool-share trustline only after
+  all shares are withdrawn. **Account Assets → Remove unused trustline** also
+  supports an issued-asset trustline only when its balance and both liabilities
+  are zero and no pool-share trustline depends on it. Reserve release depends on
+  sponsorship. No asset is transferred by these removal operations.
+
+The account pool table also shows observed pool-share ownership percentage and proportional reserve estimates, without displaying full issuer addresses in the primary asset labels.
+
+These controls share the same external signing, explicit submission, expiry and
+confirmation workflow. Realized fees and price-divergence loss cannot be
+calculated from a current reserve snapshot alone; historical position evidence
+is required and is not claimed here.

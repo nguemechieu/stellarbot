@@ -10,7 +10,7 @@ StellarBot brings public account monitoring, issuer-qualified market data and re
 
 [Getting started](#getting-started) · [Current features](#current-features) · [Market data and research](#market-data-and-research) · [Live trading roadmap](#live-trading-roadmap) · [Security](SECURITY.md) · [CI](https://github.com/nguemechieu/stellarbot/actions)
 
-> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live orders, move funds, create wallets, change trustlines, or sign transactions. Mainnet access provides public observations, not live execution. The original transaction controls are preserved, but live submission remains disabled pending verification. Do not run older exposed-key builds with real funds.
+> **Development release candidate — 1.1.0rc1.** The original Login, Home and trading workspace are the default desktop application. Account observations and research are read-only and paper-only. It does not place live bot orders, create wallets, or hold private signing keys. Explicit manual trustline and Classic liquidity-pool operations can prepare unsigned XDR for an external wallet. Testnet app submission accepts only the exact reviewed signed envelope; mainnet app submission requires explicit opt-in and verification. Do not run older exposed-key builds with real funds.
 
 ## Modern desktop workspace
 
@@ -25,6 +25,7 @@ Public record tables support exact asset IDs, refresh, filter, sort, copy and de
 | Original Login, Home, Dashboard and 16 workspace tabs | Modernized in place; grouped navigation, public account session, Testnet default |
 | Stellar Testnet and Mainnet account monitoring | Available through the original workspace or optional monitor |
 | Asset balances and trustline inspection | Available; exact issuer and liquidity-pool identity, not just token symbol |
+| Trustlines and liquidity pools | Discover pools, create/deposit, withdraw, inspect ownership, and remove unused trustlines; external-wallet XDR review, explicit signed submission and ledger reconciliation; [guide](docs/WALLET_OPERATIONS.md) |
 | Historical market data | Available through the read-only Horizon importer |
 | Strategy backtesting | Available; deterministic MACD/RSI funded-spot simulation |
 | Original DEX chart frames | Restored; Qt-native candle, bar, line, Heikin-Ashi and Renko rendering, with no Pillow dependency |
