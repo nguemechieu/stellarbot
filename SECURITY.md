@@ -2,8 +2,8 @@
 
 This is a development release candidate, not a live trading release. Public login is read-only. A masked optional key field checks the matching public key locally; the input is cleared immediately and the seed is never sent or persisted. If the user explicitly opts in, a matching keypair is retained only by a desktop session signer, for at most 15 minutes. Logout, Lock signing, account/network change and expiry revoke it. The research engine remains public-key only. An explicitly authorized automated conversion executor may use the separate scoped session signer; the bot does not receive a raw key.
 
-Manual Classic limit Buy/Sell requires an exact issuer-qualified pair, quantity,
-limit price and explicit Place click within a matching active local signing
+Manual Classic Market/Limit Buy/Sell requires an exact issuer-qualified pair, quantity,
+fixed limit or fresh explicit market bound and explicit Place click within a matching active local signing
 session. The app prepares and signs internally, with no second confirmation
 or raw XDR in that flow. Other supported manual wallet operations retain
 separate review and confirmation. The signer checks source, network, hash,

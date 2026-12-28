@@ -33,7 +33,7 @@ jobs:
       - run: python -m pytest --cov=stellarbot_app --cov-report=term-missing --cov-report=xml --cov-fail-under=80
       - run: python -m pip check
       - name: Critical signing and bot execution coverage
-        run: python -m pytest --cov=src.modules.engine.bot_execution --cov=src.modules.engine.session_signing --cov-report=term-missing --cov-fail-under=80 test/test_bot_execution.py test/test_session_signing.py
+        run: python -m pytest --cov=src.modules.engine.bot_execution --cov=src.modules.engine.session_signing --cov=stellarbot_app.dex_conversion --cov=stellarbot_app.dex_market --cov-report=term-missing --cov-fail-under=80 test/test_bot_execution.py test/test_session_signing.py test/test_dex_market.py
       - run: python -m pip_audit
       - run: python -m build
       - run: python -m twine check dist/*

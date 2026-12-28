@@ -1,10 +1,9 @@
 """Existing DEX candle frame using the validated Horizon candle importer."""
-from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
 import json
 import pandas as pd
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout,QFrame,QPushButton,QLineEdit,QComboBox,QCheckBox
+from PySide6.QtWidgets import QHBoxLayout,QFrame,QComboBox,QCheckBox,QScrollArea
 from src.modules.frames.chart_canvas import MarketCanvas
 from src.modules.frames.workspace_ui import style_layout,label,secondary,status_message,LatestQuery
 from stellar_sdk import Asset
@@ -61,29 +60,28 @@ class DexTradingChart(QFrame):
         tools.addStretch()
         layout.addLayout(controls)
         layout.addLayout(tools)
-        layout.addWidget(self.canvas,1)
-        ticket=QHBoxLayout()
-        self.amount_entry=QLineEdit()
-        self.amount_entry.setPlaceholderText("Base amount")
-        self.price_entry=QLineEdit()
-        self.price_entry.setPlaceholderText("Limit price (quote)")
-        self.buy_btn=QPushButton("Place limit buy")
-        self.sell_btn=secondary("Place limit sell",lambda:self._execute_trade("sell"))
-        self.buy_btn.clicked.connect(lambda:self._execute_trade("buy"))
-        for widget in (self.amount_entry,self.price_entry,self.buy_btn,self.sell_btn):
-            ticket.addWidget(widget)
         if self.embedded_ticket:
-            for widget in (self.amount_entry,self.price_entry,self.buy_btn,self.sell_btn):
-                widget.hide()
+            layout.addWidget(self.canvas,1)
         else:
-            layout.addLayout(ticket)
+            from src.modules.frames.dex_terminal_panels import OrderTicket
+            work=QHBoxLayout()
+            work.addWidget(self.canvas,1)
+            order_scroll=QScrollArea(self)
+            order_scroll.setWidgetResizable(True)
+            order_scroll.setMinimumWidth(245)
+            order_scroll.setMaximumWidth(365)
+            self.order_ticket=OrderTicket(order_scroll,self.controller,self.bot)
+            self.order_ticket.set_market((self.base_asset,self.counter_asset) if self.counter_asset is not None else None)
+            self.amount_entry=self.order_ticket.quantity
+            self.price_entry=self.order_ticket.price
+            self.buy_btn=self.order_ticket.buy
+            self.sell_btn=self.order_ticket.sell
+            self.review_status=self.order_ticket.status
+            order_scroll.setWidget(self.order_ticket)
+            work.addWidget(order_scroll)
+            layout.addLayout(work,1)
         self.status_label=label("Awaiting completed candles","workspaceStatus")
         layout.addWidget(self.status_label)
-        self.review_status=label("Wallet-authorized limit orders · click Place to submit; open offers can fill after logout.")
-        if not self.embedded_ticket:
-            layout.addWidget(self.review_status)
-        else:
-            self.review_status.hide()
 
     def _toggle_indicators(self, enabled):
         self.canvas.show_indicators=enabled
@@ -141,25 +139,10 @@ class DexTradingChart(QFrame):
             status_message(self.status_label,"Complete candle coverage unavailable. Change timeframe or refresh.","unavailable")
 
     def _execute_trade(self,side):
-        try:
-            from stellarbot_app.wallet_operations import amount as parse_amount, _price
-            amount=parse_amount(self.amount_entry.text().strip())
-            price_text=self.price_entry.text().strip()
-            _price(price_text)
-        except (InvalidOperation,ValueError):
-            self.review_status.setText("Enter a valid positive base amount and limit price.")
-            return
-        if self.controller.bot is not self.bot or self.controller.offline or self.counter_asset is None:
-            self.review_status.setText("An online, current account and exact market are required.")
-            return
-        from src.modules.frames.wallet_operation_dialog import WalletOperationDialog
-        from stellarbot_app.wallet_operations import asset_text
-        dialog=WalletOperationDialog(self,self.controller,side,first=asset_text(self.base_asset),second=asset_text(self.counter_asset),quantity=format(amount,"f"),limit_price=price_text,auto_place=True)
-        dialog.exec()
-        if dialog.attempted:
-            self.amount_entry.clear()
-        self.review_status.setText(dialog.status.text())
-        dialog.deleteLater()
+        # Compatibility entry point uses the same side/type/bounds as the desk.
+        if not self.embedded_ticket:
+            self.order_ticket.set_side(side)
+            self.order_ticket.open_review()
 
     def _zoom_chart(self,factor):
         self.canvas.zoom(factor)
