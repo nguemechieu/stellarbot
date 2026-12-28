@@ -18,6 +18,8 @@ class HeikinAshi(QFrame):
     def create_heikin_ashi_chart(self):
         self.canvas = MarketCanvas(self.df, "heikin-ashi", self)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(3,3,3,3)
+        layout.setSpacing(3)
         layout.addWidget(self.canvas)
 
     def refresh_chart(self):

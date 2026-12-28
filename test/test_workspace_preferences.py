@@ -18,6 +18,10 @@ def test_preferences_validate_and_isolate_wallet_network(tmp_path):
     pair=["XLM","TEST:"+ISSUER]
     assert p.set("workspace","DexCharting")
     assert p.set("desk_selection",pair)
+    assert p.set("desk_panel_order",["ticket","notebook","markets","depth"])
+    assert not p.set("desk_panel_order",["ticket","ticket","markets","depth"])
+    assert p.set("float_chart_geometry",[0,0,720,480])
+    assert not p.set("float_ticket_geometry",[0,0,10,480])
     assert p.set("order_type","market")
     assert p.set("slippage_bps",25)
     assert p.set("charts",[{"pair":pair,"kind":"candle"},{"pair":pair,"kind":"line"}])
@@ -34,6 +38,7 @@ def test_preferences_validate_and_isolate_wallet_network(tmp_path):
     other=WorkspacePreferences("testnet",ACCOUNT,settings=settings)
     another=WorkspacePreferences("mainnet",Keypair.random().public_key,settings=settings)
     assert other.get("order_type") is None and another.get("desk_selection") is None
+    assert other.get("float_chart_geometry") is None and another.get("desk_panel_order") is None
     assert p.get("order_type")=="market" and p.pair("desk_selection")== (Asset.native(),Asset("TEST",ISSUER))
     assert other.get("window_size")==[1100,680]
     settings.setValue(p.scope+"/slippage_bps",json.dumps(500000))
