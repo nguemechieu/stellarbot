@@ -194,3 +194,22 @@ def test_original_analysis_frame_opens_intelligence_from_login(workspace,monkeyp
     frame.intelligence_button.click()
     assert opened and opened[0][0]=="testnet" and opened[0][1] is False
     assert opened[0][2]>1
+
+
+def test_recent_trade_ledger_replica_catches_up_once():
+    class Catchup(TradeProvider):
+        def __init__(self):
+            super().__init__(ledger=NOW-20)
+            self.roots=0
+        def __call__(self,url,**kwargs):
+            if url.endswith(".org/"):
+                self.roots+=1
+                if self.roots==3:
+                    self.ledger=NOW-5
+            return super().__call__(url,**kwargs)
+    p=Catchup()
+    report=mi.recent_trades("testnet",BASE,QUOTE,getter=p,now=lambda:NOW)
+    assert p.roots==3 and len(report.trades)==3
+    assert report.ledger_closed_at==NOW-5
+    with pytest.raises(ResearchError,match="not caught up"):
+        mi.recent_trades("testnet",BASE,QUOTE,getter=TradeProvider(ledger=NOW-20),now=lambda:NOW)

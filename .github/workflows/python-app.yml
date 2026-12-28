@@ -39,6 +39,7 @@ jobs:
       - run: python -m twine check dist/*
       - name: Install wheel in a clean environment and smoke test
         run: python test/check_wheel.py
+      - run: python test/release_manifest.py
       - uses: actions/upload-artifact@v4
         with:
           name: stellarbot-rc-${{ matrix.os }}-${{ matrix.python }}

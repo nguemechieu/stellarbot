@@ -209,3 +209,31 @@ def test_blocked_receipt_without_dataset(tmp_path, monkeypatch, capsys):
                     "--receipt", str(receipt)]) == 3
     assert not output.exists()
     assert json.loads(receipt.read_text())["status"] == "blocked"
+
+
+def test_public_network_identity_is_not_password_hash_and_market_digest_preserved():
+    from stellarbot_app.market_data import _HorizonReader
+    def provider(url,**kwargs):
+        if url.endswith(".org/"):
+            return Response({"network_passphrase":Network.TESTNET_NETWORK_PASSPHRASE,
+                             "history_elder_ledger":1,"history_latest_ledger":20})
+        return Response({"_embedded":{"records":[]}})
+    reader=_HorizonReader("testnet",provider,None)
+    reader.read("/")
+    evidence=reader.responses[-1]
+    assert evidence["network_identity_verified"] is True
+    assert "network_passphrase" not in evidence and "response_sha256" not in evidence
+    reader.read("/trades")
+    assert reader.responses[-1]["response_sha256"]==hashlib.sha256(
+        json.dumps({"_embedded":{"records":[]}}).encode()).hexdigest()
+
+
+@pytest.mark.parametrize("path",["/","/trades","/trade_aggregations"])
+def test_credential_bearing_unexpected_public_response_never_fingerprinted(path):
+    from stellarbot_app.market_data import _HorizonReader
+    reader=_HorizonReader("testnet",lambda *a,**k:Response({"nested":[{"private_key":"synthetic"}]}),None)
+    with pytest.raises(MarketDataError,match="credential-like"):
+        reader.read(path)
+    assert not reader.responses
+    with pytest.raises(MarketDataError,match="Unsupported"):
+        reader.read("/accounts/not-a-public-market-endpoint")
