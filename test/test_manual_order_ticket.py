@@ -169,7 +169,7 @@ def test_mainnet_login_opt_in_and_real_ticket_submit(monkeypatch,tmp_path,worksp
     assert not ticket.quantity.text()
     window.revoke_signing()
     ticket.refresh_ticket()
-    assert not ticket.review.isEnabled() and not ticket.reconnect.isHidden()
+    assert not ticket.review.isEnabled() and not ticket.enable_trading.isHidden()
     ticket.close()
     window.offline=True
 
@@ -210,20 +210,28 @@ def test_insufficient_xlm_preflight_explains_spendable_amount_and_reserve():
         prepare_limit("testnet",ACCOUNT,"sell","XLM",TOKEN,"1","0.2",getter=provider(xlm="2.1"))
 
 
-def test_standalone_ticket_uses_shared_style_and_closes_before_reconnect(monkeypatch):
+def test_standalone_ticket_uses_shared_style_and_preserves_modal_on_enable(monkeypatch):
     app=QApplication.instance() or QApplication([])
     events=[]
-    ctl=SimpleNamespace(network="mainnet",account_id=ACCOUNT,signing_session=None,bot=object(),offline=False,
-                        logout=lambda:events.append("logout"))
+    ctl=SimpleNamespace(network="mainnet",account_id=ACCOUNT,signing_session=None,bot=object(),offline=False)
+    def authorize():
+        events.append("authorized")
+        ctl.signing_session=SessionSigner(KEY,"mainnet",ACCOUNT,mainnet_manual=True)
+        return True
+    ctl.authorize_manual_trading=authorize
+    ctl.logout=lambda:pytest.fail("Trading authorization must not log out")
     outer=QDialog()
     outer.finished.connect(lambda *_:events.append("closed"))
     ticket=panels.OrderTicket(outer,ctl,ctl.bot)
+    ticket.set_market((Asset.native(),Asset("USDC",ISSUER)))
+    ticket.quantity.setText("10")
+    ticket.price.setText("0.2")
     assert "#dexBuySide:checked" in ticket.styleSheet()
     assert "#dexSellSide:checked" in ticket.styleSheet()
     assert 'background:#111820' in ticket.styleSheet()
-    monkeypatch.setattr(QMessageBox,"question",lambda *_:QMessageBox.StandardButton.Yes)
     outer.show()
-    ticket.reconnect.click()
-    pump(app,lambda:events==["closed","logout"])
-    assert not outer.isVisible()
+    ticket.enable_trading.click()
+    assert events==["authorized"]
+    assert outer.isVisible() and ticket.review.isEnabled()
+    assert ticket.quantity.text()=="10" and ticket.price.text()=="0.2"
     outer.close()

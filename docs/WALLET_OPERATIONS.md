@@ -68,7 +68,7 @@ is required and is not claimed here.
 
 ## Sign in once (optional)
 
-At login, enter the matching secret and check **Enable trading with local signing (15 minutes)**. Manual Mainnet Buy/Sell additionally requires **Allow real Mainnet Buy / Sell orders for this session**; this explicit consent authorizes no other operation and expires with the signer. No environment variable is needed for that manual order path.
+At login, enter the matching secret and check **Enable trading with local signing (15 minutes)**, or click **Enable trading** inside the already-connected workspace header or order ticket. An active signer can grant manual Mainnet consent for its remaining time without re-entering a secret. A watch-only, locked or expired signer requires a matching secret in the masked local unlock dialog, not another login. Mainnet Buy/Sell requires separate explicit real-order consent; it authorizes no other operation and expires with the signer. No environment variable is needed for that manual order path.
 The header shows time remaining; **Lock signing** immediately revokes it.
 Expiry, logout, and account/network changes revoke authority. Trustline, pool,
 limit-offer amendment and cancellation workflows retain a separate confirmation

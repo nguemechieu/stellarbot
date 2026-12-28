@@ -59,9 +59,22 @@ class SessionSigner:
             network != "mainnet" or self._mainnet_manual
             or environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") == "1")
 
+    def authorize_manual_orders(self, network, account):
+        """Grant only manual order consent for this existing, unexpired key session.
+
+        Call after explicit approval in the connected workspace. This does not
+        renew the deadline, broaden asset/operation permissions or enable a bot.
+        """
+        with self._lock:
+            if not self.permits(network,account):
+                raise WalletOperationError("Signing session expired or wallet changed. Enable trading again.")
+            if network=="mainnet":
+                self._mainnet_manual=True
+            return self.permits_manual_order(network,account)
+
     def _require_manual(self, prepared):
         if not self.permits(prepared.network,prepared.account):
-            raise WalletOperationError("Local signing session expired or changed. Sign in again.")
+            raise WalletOperationError("Local signing session expired or changed. Enable trading again.")
         if not self.permits_manual_order(prepared.network,prepared.account):
             raise WalletOperationError("Mainnet manual order placement requires explicit session opt-in.")
 
@@ -76,7 +89,7 @@ class SessionSigner:
         """Other wallet operations keep their independent application-wide gate."""
         with self._lock:
             if not self.permits(prepared.network,prepared.account):
-                raise WalletOperationError("Local signing session expired or changed. Sign in again.")
+                raise WalletOperationError("Local signing session expired or changed. Enable trading again.")
             if prepared.network == "mainnet" and environ.get("STELLARBOT_ENABLE_MAINNET_WALLET_OPERATIONS") != "1":
                 raise WalletOperationError("Mainnet submission requires explicit application opt-in.")
             return self._sign_reviewed(prepared,kind)
