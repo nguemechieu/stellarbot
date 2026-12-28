@@ -1,6 +1,6 @@
 """Explicit wallet-authorized Stellar Classic operations; no seed custody."""
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext, ROUND_DOWN
 from time import time, monotonic
 from datetime import datetime, timezone
 import json
@@ -261,6 +261,176 @@ def prepare_pool(network,account,first,second,first_max,second_max,min_price,max
         f"Price bounds A/B: {lo.n}/{lo.d} – {hi.n}/{hi.d}\nAdditional reserve: {reserve*added_entries} XLM\n"
         f"Maximum network fee: {Decimal(operations*fee)/10_000_000} XLM\n"
         "A deposit may use less than the maximum amounts. Price divergence, asset issuer and liquidity risks apply.")
+
+
+@dataclass(frozen=True)
+class PoolObservation:
+    pool_id: str
+    first: Asset
+    second: Asset
+    reserve_a: Decimal
+    reserve_b: Decimal
+    total_shares: Decimal
+    trustlines: int
+
+
+def _pool_id(value):
+    if not isinstance(value,str) or not re.fullmatch(r"[0-9a-f]{64}",value):
+        raise WalletOperationError("Enter a valid liquidity pool ID.")
+    return value
+
+
+def _pool_observation(row):
+    try:
+        if row["type"]!="constant_product" or _integer(row["fee_bp"])!=30:
+            raise WalletOperationError("Only classic 30 bps constant-product pools are supported.")
+        pool_id=_pool_id(row["id"])
+        entries=row["reserves"]
+        if not isinstance(entries,list) or len(entries)!=2:
+            raise ValueError
+        values=[parse_asset("XLM" if item["asset"]=="native" else item["asset"]) for item in entries]
+        asset_a,asset_b=values
+        if asset_a==asset_b or LiquidityPoolAsset(asset_a,asset_b).liquidity_pool_id!=pool_id:
+            raise WalletOperationError("Pool identity does not match its exact reserve assets.")
+        reserve_a,reserve_b=(_decimal(item["amount"]) for item in entries)
+        total=_decimal(row["total_shares"])
+        trustlines=_integer(row["total_trustlines"])
+        if any(value>MAX_AMOUNT for value in (reserve_a,reserve_b,total)):
+            raise ValueError
+        if (total==0 and (reserve_a or reserve_b)) or (total>0 and (not reserve_a or not reserve_b)):
+            raise ValueError
+        return PoolObservation(pool_id,asset_a,asset_b,reserve_a,reserve_b,total,trustlines)
+    except WalletOperationError:
+        raise
+    except (ValueError,KeyError,TypeError,AttributeError):
+        raise WalletOperationError("Invalid pool observation.") from None
+
+
+def _get_pool(network,pool_id,getter):
+    pool_id=_pool_id(pool_id)
+    result=_pool_observation(_get(network,"/liquidity_pools/"+pool_id,getter))
+    if result.pool_id!=pool_id:
+        raise WalletOperationError("Pool observation identity mismatch.")
+    return result
+
+
+def discover_pools(network,first="",second="",*,getter=None):
+    """Bounded public catalog; selection remains tied to canonical pool ID."""
+    getter=requests.get if getter is None else getter
+    if network not in PASSPHRASES or _get(network,"/",getter).get("network_passphrase")!=PASSPHRASES[network]:
+        raise WalletOperationError("Horizon network mismatch.")
+    requested=[parse_asset(value) for value in (first,second) if value]
+    if len(requested)==2 and requested[0]==requested[1]:
+        raise WalletOperationError("Choose distinct assets.")
+    params={"limit":50,"order":"desc"}
+    if requested:
+        params["reserves"]=",".join("native" if value.is_native() else asset_text(value) for value in requested)
+    body=_get(network,"/liquidity_pools",getter,params)
+    rows=body.get("_embedded",{}).get("records") if isinstance(body.get("_embedded"),dict) else None
+    if not isinstance(rows,list) or len(rows)>50:
+        raise WalletOperationError("Invalid pool catalog.")
+    result=[]
+    seen=set()
+    for row in rows:
+        pool=_pool_observation(row)
+        if pool.pool_id in seen or any(value not in (pool.first,pool.second) for value in requested):
+            raise WalletOperationError("Pool catalog scope mismatch.")
+        seen.add(pool.pool_id)
+        result.append(pool)
+    return tuple(result)
+
+
+def _pool_balance(row,pool_id):
+    matches=[r for r in row["balances"] if isinstance(r,dict) and r.get("asset_type")=="liquidity_pool_shares" and r.get("liquidity_pool_id")==pool_id]
+    if len(matches)!=1:
+        raise WalletOperationError("Exact pool-share trustline unavailable.")
+    return matches[0]
+
+
+def _withdraw_estimates(pool,shares):
+    if not 0<shares<=pool.total_shares:
+        raise WalletOperationError("Withdrawal exceeds the pool's observed shares.")
+    with localcontext() as ctx:
+        ctx.prec=60
+        return tuple((reserve*shares/pool.total_shares).quantize(Decimal("0.0000001"),rounding=ROUND_DOWN)
+                     for reserve in (pool.reserve_a,pool.reserve_b))
+
+
+def prepare_withdraw(network,account,pool_id,shares,minimum_a,minimum_b,*,getter=None):
+    getter=requests.get if getter is None else getter
+    pool_id=_pool_id(pool_id)
+    shares,minimum_a,minimum_b=map(amount,(shares,minimum_a,minimum_b))
+    row,reserve,fee=_context(network,account,getter)
+    pool=_get_pool(network,pool_id,getter)
+    position=_pool_balance(row,pool_id)
+    holding=_decimal(position.get("balance"))
+    if shares>holding or holding>pool.total_shares:
+        raise WalletOperationError("Withdrawal exceeds the verified account pool shares.")
+    estimated_a,estimated_b=_withdraw_estimates(pool,shares)
+    for value,minimum,estimate in ((pool.first,minimum_a,estimated_a),(pool.second,minimum_b,estimated_b)):
+        if minimum>estimate:
+            raise WalletOperationError("Minimum withdrawal amount exceeds the observed reserve estimate.")
+        if not value.is_native() and value.issuer!=account:
+            balance=_row_for(row,value)
+            if balance is None or balance.get("is_authorized") is not True:
+                raise WalletOperationError("Fully authorized reserve-asset receiving trustlines are required.")
+            room=_decimal(balance.get("limit"))-_decimal(balance.get("balance"))-_decimal(balance.get("buying_liabilities"))
+            if room<estimate:
+                raise WalletOperationError("Insufficient observed receiving capacity for reserve asset.")
+    if _native_available(row,reserve,0,fee)<0:
+        raise WalletOperationError("Insufficient available XLM for the fee.")
+    builder,expires=_builder(network,account,row,fee)
+    builder.append_liquidity_pool_withdraw_op(pool_id,str(shares),str(minimum_a),str(minimum_b))
+    return _finish(builder,network,account,expires,
+        f"Withdraw {shares} pool shares\nPool: {pool_id}\n"
+        f"Canonical A: {asset_text(pool.first)} · estimated {estimated_a} · minimum {minimum_a}\n"
+        f"Canonical B: {asset_text(pool.second)} · estimated {estimated_b} · minimum {minimum_b}\n"
+        f"Maximum network fee: {Decimal(fee)/10_000_000} XLM\n"
+        "Estimates are observations, not executable quotes. The ledger enforces the exact minimum amounts; the trustline is retained.")
+
+
+def prepare_remove_trustline(network,account,code,issuer,*,getter=None):
+    getter=requests.get if getter is None else getter
+    value=asset(code,issuer)
+    if value.is_native() or value.issuer==account:
+        raise WalletOperationError("Native XLM and self-issued assets do not have removable trustlines.")
+    row,reserve,fee=_context(network,account,getter)
+    balance=_row_for(row,value)
+    if balance is None or any(_decimal(balance.get(key))!=0 for key in ("balance","buying_liabilities","selling_liabilities")):
+        raise WalletOperationError("Trustline must exist with zero balance and zero buy/sell liabilities.")
+    pool_rows=[r for r in row["balances"] if isinstance(r,dict) and r.get("asset_type")=="liquidity_pool_shares"]
+    if len(pool_rows)>20:
+        raise WalletOperationError("Too many pool trustlines for bounded dependency checks.")
+    deadline=monotonic()+45
+    for entry in pool_rows:
+        if monotonic()>deadline:
+            raise WalletOperationError("Pool dependency check exceeded its time budget.")
+        pool=_get_pool(network,entry.get("liquidity_pool_id"),getter)
+        if value in (pool.first,pool.second):
+            raise WalletOperationError("Remove the dependent pool-share trustline first.")
+    if _native_available(row,reserve,0,fee)<0:
+        raise WalletOperationError("Insufficient available XLM for the fee.")
+    builder,expires=_builder(network,account,row,fee)
+    builder.append_change_trust_op(value,limit="0")
+    return _finish(builder,network,account,expires,
+        f"Remove unused trustline: {asset_text(value)}\nBalance and liabilities: zero\n"
+        f"Maximum network fee: {Decimal(fee)/10_000_000} XLM\nReserve release depends on sponsorship. No assets are transferred.")
+
+
+def prepare_remove_pool_trustline(network,account,pool_id,*,getter=None):
+    getter=requests.get if getter is None else getter
+    pool_id=_pool_id(pool_id)
+    row,reserve,fee=_context(network,account,getter)
+    pool=_get_pool(network,pool_id,getter)
+    if _decimal(_pool_balance(row,pool_id).get("balance"))!=0:
+        raise WalletOperationError("Withdraw all pool shares before removing this trustline.")
+    if _native_available(row,reserve,0,fee)<0:
+        raise WalletOperationError("Insufficient available XLM for the fee.")
+    builder,expires=_builder(network,account,row,fee)
+    builder.append_change_trust_op(LiquidityPoolAsset(pool.first,pool.second),limit="0")
+    return _finish(builder,network,account,expires,
+        f"Remove empty pool-share trustline: {pool_id}\n{asset_text(pool.first)} / {asset_text(pool.second)}\n"
+        f"Maximum network fee: {Decimal(fee)/10_000_000} XLM\nReserve release depends on sponsorship. No assets are transferred.")
 
 
 def validate_signed(prepared,signed_xdr):

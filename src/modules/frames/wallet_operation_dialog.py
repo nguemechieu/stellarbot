@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (
 
 from src.modules.frames.workspace_ui import LatestQuery
 from stellarbot_app.wallet_operations import (
-    WalletOperationError, prepare_pool, prepare_trustline, reconcile, submit_signed, validate_signed,
+    WalletOperationError, prepare_pool, prepare_trustline, prepare_withdraw,
+    prepare_remove_trustline, prepare_remove_pool_trustline, reconcile, submit_signed, validate_signed,
 )
 
 
@@ -58,7 +59,7 @@ class PendingOperationJournal:
 
 
 class WalletOperationDialog(QDialog):
-    def __init__(self, parent, controller, kind, *, code="", issuer=""):
+    def __init__(self, parent, controller, kind, *, code="", issuer="", pool_id="", first="XLM", second=""):
         super().__init__(parent)
         self.controller, self.kind = controller, kind
         self.network, self.account = controller.network, controller.account_id
@@ -71,7 +72,9 @@ class WalletOperationDialog(QDialog):
         self.attempted=False
         self.query=LatestQuery(self)
         self.query.ready.connect(self._complete)
-        self.setWindowTitle("Add trustline" if kind=="trust" else "Create / add liquidity")
+        self.setWindowTitle({"trust":"Add trustline","pool":"Create / add liquidity",
+                             "withdraw":"Withdraw liquidity","remove":"Remove unused trustline",
+                             "remove_pool":"Remove empty pool-share trustline"}[kind])
         self.resize(820,720)
         layout=QVBoxLayout(self)
         heading=QLabel(f"{self.network.upper()} · {self.account}")
@@ -83,12 +86,21 @@ class WalletOperationDialog(QDialog):
         layout.addWidget(notice)
         self.fields={}
         form=QFormLayout()
-        entries=(("code","Asset code",code),("issuer","Exact public issuer",issuer),("limit","Trustline limit","1000")) if kind=="trust" else (
-            ("first","Asset 1 (XLM or CODE:ISSUER)","XLM"),("second","Asset 2 (CODE:ISSUER)",""),
-            ("first_max","Maximum amount of asset 1",""),("second_max","Maximum amount of asset 2",""),
-            ("minimum","Minimum price (asset 1 / asset 2)",""),("maximum","Maximum price (asset 1 / asset 2)",""))
+        entries={
+            "trust": (("code","Asset code",code),("issuer","Exact public issuer",issuer),("limit","Trustline limit","1000")),
+            "pool": (("first","Asset 1 (XLM or CODE:ISSUER)",first),("second","Asset 2 (CODE:ISSUER)",second),
+                     ("first_max","Maximum amount of asset 1",""),("second_max","Maximum amount of asset 2",""),
+                     ("minimum","Minimum price (asset 1 / asset 2)",""),("maximum","Maximum price (asset 1 / asset 2)","")),
+            "withdraw": (("pool_id","Exact pool ID",pool_id),("shares","Shares to withdraw",""),
+                         ("minimum_a",f"Minimum A ({first.split(':')[0] or 'A'}) to receive",""),
+                         ("minimum_b",f"Minimum B ({second.split(':')[0] or 'B'}) to receive","")),
+            "remove": (("code","Asset code",code),("issuer","Exact public issuer",issuer)),
+            "remove_pool": (("pool_id","Exact pool ID",pool_id),),
+        }[kind]
         for key,name,value in entries:
             self.fields[key]=QLineEdit(value)
+            if key in ("minimum_a","minimum_b"):
+                self.fields[key].setToolTip(first if key=="minimum_a" else second)
             form.addRow(name,self.fields[key])
         layout.addLayout(form)
         self.prepare=QPushButton("Prepare unsigned transaction")
@@ -172,9 +184,14 @@ class WalletOperationDialog(QDialog):
             self.status.setText(str(exc))
             return
         values={k:v.text().strip() for k,v in self.fields.items()}
-        fn=prepare_trustline if self.kind=="trust" else prepare_pool
-        args=(values["code"],values["issuer"],values["limit"]) if self.kind=="trust" else tuple(
-            values[key] for key in ("first","second","first_max","second_max","minimum","maximum"))
+        fn, keys={
+            "trust": (prepare_trustline,("code","issuer","limit")),
+            "pool": (prepare_pool,("first","second","first_max","second_max","minimum","maximum")),
+            "withdraw": (prepare_withdraw,("pool_id","shares","minimum_a","minimum_b")),
+            "remove": (prepare_remove_trustline,("code","issuer")),
+            "remove_pool": (prepare_remove_pool_trustline,("pool_id",)),
+        }[self.kind]
+        args=tuple(values[key] for key in keys)
         network,account=self.network,self.account
         self.action="prepare"
         self._lock_inputs()
